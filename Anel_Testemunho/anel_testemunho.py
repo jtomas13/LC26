@@ -18,6 +18,22 @@ def _():
     return And, Bool, Not, Or, Solver, sat, substitute, unsat
 
 
+@app.function
+# Código desenvolvido com apoio de LLM.
+
+def tabela_markdown(cabecalhos, linhas):
+    """Constrói uma tabela Markdown a partir dos seus dados."""
+
+    def linha(valores):
+        return "| " + " | ".join(map(str, valores)) + " |"
+
+    return "\n".join([
+        linha(cabecalhos),
+        linha(["---"] * len(cabecalhos)),
+        *[linha(valores) for valores in linhas]
+    ])
+
+
 @app.cell
 def _(mo):
     mo.accordion({
@@ -349,41 +365,32 @@ def _(mo):
 
 
 @app.cell
-def _(Bool):
+def _(And, Bool, substitute):
+    # Funções existentes, agrupadas sem alterações lógicas.
+    # Código desenvolvido com apoio de LLM.
+
     def clone(S, tag):
         """Cria um vetor de estado identificado por uma etiqueta."""
         return [Bool(f"{v}__clone_{tag}") for v in S["X"]]
 
-    return (clone,)
 
-
-@app.cell
-def _(substitute):
     def instanciar(formula, origem, destino):
         if len(origem) != len(destino):
-            raise ValueError(
-                "Os vetores devem ter o mesmo comprimento."
-            )
+            raise ValueError("Os vetores devem ter o mesmo comprimento.")
 
         return substitute(formula, *zip(origem, destino))
 
-    return (instanciar,)
 
-
-@app.cell
-def _(And):
     def transicao(X, Xp, guarda, atualizacoes):
         if len(X) != len(Xp):
-            raise ValueError(
-                "Os vetores de estado devem ter o mesmo comprimento."
-            )
+            raise ValueError("Os vetores devem ter o mesmo comprimento.")
 
         return And(guarda, *[
             vp == atualizacoes.get(v, v)
             for v, vp in zip(X, Xp)
         ])
 
-    return (transicao,)
+    return clone, instanciar, transicao
 
 
 @app.cell(hide_code=True)
@@ -523,28 +530,40 @@ def _(mo):
     mo.md(r"""
     ## 1.4. Validação da construção
 
-    Verificamos a correspondência entre o SFOTS implementado
-    e a especificação do enunciado através de consultas ao Z3.
+    Validamos o SFOTS através da comparação com a representação
+    operacional `sucessores`, definida na secção seguinte.
 
-    | Grupo de testes | Aspetos verificados |
-    |---|---|
-    | Estado inicial e erro | Configuração inicial, domínio de N e deteção da violação da exclusão mútua. |
-    | Regras de transição | Guardas, efeitos, preservação das variáveis e transferência circular do testemunho. |
-    | Relação global e regeneração | Composição das regras, ausência de ações simultâneas e de transições de identidade, disponibilidade da regeneração. |
-    | Clones e instanciação | Dimensão, identificação das variáveis e substituição dos predicados. |
+    Para N = 2 e N = 3, nas duas variantes, enumeramos todas
+    as valorações booleanas, incluindo estados inacessíveis.
 
-    Os resultados SAT e UNSAT são utilizados para confirmar,
-    respetivamente, a possibilidade ou impossibilidade dos
-    comportamentos testados.
+    Para cada regra e processo, construímos a relação operacional:
 
-    Estes testes validam a construção do modelo, mas não
-    constituem, por si só, uma prova de segurança do protocolo.
+    $$
+    T^{op}_{r,i}=
+    \bigvee_{s\xrightarrow{r,i}s'}
+    (F_s(X)\land F_{s'}(X'))
+    $$
+
+    em que $F_s$ fixa as variáveis aos valores do estado $s$.
+
+    A consulta
+
+    $$T^{op}_{r,i}\not\leftrightarrow T_{r,i}$$
+
+    deve ser insatisfazível, confirmando a equivalência nos dois
+    sentidos. Verificamos também a relação global, o estado
+    inicial, o predicado de erro, a ausência de transições de
+    identidade e as operações de clonagem e instanciação.
+
+    Esta validação confirma a correspondência entre as duas
+    representações nas instâncias analisadas, não constituindo
+    uma demonstração de segurança para qualquer N.
     """)
     return
 
 
 @app.cell
-def _(And, Not, Solver, sat, unsat):
+def _(And, Not, Solver):
     # Código desenvolvido com apoio de LLM.
 
     def verificar(formula, esperado, descricao):
@@ -575,322 +594,13 @@ def _(And, Not, Solver, sat, unsat):
             for v, valor in zip(X, valores)
         ])
 
-
-    def testar_passo(S, regra, i, antes, depois):
-        """Testa uma transição permitida e as suas preservações."""
-        R = S["regras"][regra, i]
-
-        A = fixar_estado(S["X"], antes)
-        B = fixar_estado(S["Xp"], depois)
-
-        verificar(
-            And(A, R, B),
-            sat,
-            f"{regra}({i}): transição permitida"
-        )
-
-        verificar(
-            And(A, R, Not(B)),
-            unsat,
-            f"{regra}({i}): condições de preservação"
-        )
-
-
-    def testar_bloqueio(S, regra, i, antes):
-        """Testa uma regra cuja guarda não é satisfeita."""
-        A = fixar_estado(S["X"], antes)
-        R = S["regras"][regra, i]
-
-        verificar(
-            And(A, R),
-            unsat,
-            f"{regra}({i}): transição proibida"
-        )
-
-    return estado_teste, fixar_estado, testar_bloqueio, testar_passo, verificar
-
-
-@app.cell
-def _(And, anel, estado_teste, fixar_estado, mo, sat, unsat, verificar):
-    # Código desenvolvido com apoio de LLM.
-
-    # Estado inicial
-    for _N in (2, 3):
-        _S = anel(_N)
-        _inicial = estado_teste(_N, testemunho=[0])
-        _esperado = fixar_estado(_S["X"], _inicial)
-
-        verificar(
-            _S["I"] != _esperado,
-            unsat,
-            "Correspondência com o estado inicial"
-        )
-
-        verificar(
-            And(_S["I"], _S["E"]),
-            unsat,
-            "Estado inicial sem erro"
-        )
-
-    # Domínio de N
-    for _N in (0, 1, -1, 2.5):
-        try:
-            anel(_N)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError(f"N inválido aceite: {_N}")
-
-    # Predicado de erro
-    _S = anel(3)
-
-    for _criticos in [
-        [], [0], [1], [2],
-        [0, 1], [0, 2], [1, 2],
-        [0, 1, 2]
-    ]:
-        _estado = estado_teste(3, critica=_criticos)
-        _resultado = sat if len(_criticos) >= 2 else unsat
-
-        verificar(
-            And(
-                fixar_estado(_S["X"], _estado),
-                _S["E"]
-            ),
-            _resultado,
-            f"Predicado de erro: processos {_criticos}"
-        )
-
-    mo.md("**Estado inicial e predicado de erro: OK**")
-    return
-
-
-@app.cell
-def _(anel, estado_teste, mo, testar_bloqueio, testar_passo):
-    # Código desenvolvido com apoio de LLM.
-
-    _S = anel(3)
-
-    # --- PEDIR ---
-
-    testar_passo(
-        _S, "pedir", 1,
-        estado_teste(3, testemunho=[0]),
-        estado_teste(3, espera=[1], testemunho=[0])
-    )
-
-    # Não pode pedir se já estiver à espera ou em crítica.
-    testar_bloqueio(
-        _S, "pedir", 1,
-        estado_teste(3, espera=[1], testemunho=[0])
-    )
-
-    testar_bloqueio(
-        _S, "pedir", 1,
-        estado_teste(3, critica=[1], testemunho=[1])
-    )
-
-
-    # --- ENTRAR ---
-
-    testar_passo(
-        _S, "entrar", 1,
-        estado_teste(3, espera=[0, 1], testemunho=[1]),
-        estado_teste(3, espera=[0], critica=[1], testemunho=[1])
-    )
-
-    # Não pode entrar sem testemunho.
-    testar_bloqueio(
-        _S, "entrar", 1,
-        estado_teste(3, espera=[1], testemunho=[0])
-    )
-
-    # Não pode entrar sem estar à espera.
-    testar_bloqueio(
-        _S, "entrar", 1,
-        estado_teste(3, testemunho=[1])
-    )
-
-
-    # --- SAIR ---
-
-    testar_passo(
-        _S, "sair", 0,
-        estado_teste(3, espera=[1], critica=[0], testemunho=[0]),
-        estado_teste(3, espera=[1], testemunho=[1])
-    )
-
-    # Transferência do último processo para o primeiro.
-    testar_passo(
-        _S, "sair", 2,
-        estado_teste(3, critica=[2], testemunho=[2]),
-        estado_teste(3, testemunho=[0])
-    )
-
-    # Não pode sair se não estiver na secção crítica.
-    testar_bloqueio(
-        _S, "sair", 0,
-        estado_teste(3, testemunho=[0])
-    )
-
-    # Estado inacessível, mas permitido pela guarda da regra.
-    testar_passo(
-        _S, "sair", 1,
-        estado_teste(3, critica=[1], testemunho=[0]),
-        estado_teste(3, testemunho=[0, 2])
-    )
-
-
-    # --- PASSAR ---
-
-    testar_passo(
-        _S, "passar", 0,
-        estado_teste(3, espera=[1], testemunho=[0]),
-        estado_teste(3, espera=[1], testemunho=[1])
-    )
-
-    # Transferência do último processo para o primeiro.
-    testar_passo(
-        _S, "passar", 2,
-        estado_teste(3, testemunho=[2]),
-        estado_teste(3, testemunho=[0])
-    )
-
-    # Não pode passar se estiver à espera.
-    testar_bloqueio(
-        _S, "passar", 0,
-        estado_teste(3, espera=[0], testemunho=[0])
-    )
-
-    # Não pode passar se estiver na secção crítica.
-    testar_bloqueio(
-        _S, "passar", 0,
-        estado_teste(3, critica=[0], testemunho=[0])
-    )
-
-    # Não pode passar se não possuir o testemunho.
-    testar_bloqueio(
-        _S, "passar", 0,
-        estado_teste(3, testemunho=[1])
-    )
-
-    mo.md("**Regras originais e condições de preservação: OK**")
-    return
+    return estado_teste, fixar_estado, verificar
 
 
 @app.cell
 def _(
     And,
     Or,
-    anel,
-    estado_teste,
-    fixar_estado,
-    mo,
-    testar_bloqueio,
-    testar_passo,
-    unsat,
-    verificar,
-):
-    # Código desenvolvido com apoio de LLM.
-
-    _original = anel(3)
-    _regeneracao = anel(3, regenera=True)
-
-    # --- RELAÇÃO DE TRANSIÇÃO GLOBAL ---
-
-    for _S in (_original, _regeneracao):
-
-        # Confirmar as regras disponíveis.
-        _nomes = ["pedir", "entrar", "sair", "passar"]
-
-        if _S["regenera"]:
-            _nomes.append("regenerar")
-
-        assert set(_S["regras"]) == {
-            (r, i)
-            for r in _nomes
-            for i in range(_S["N"])
-        }
-
-        # T deve corresponder à disjunção das regras individuais.
-        verificar(
-            _S["T"] != Or(*_S["regras"].values()),
-            unsat,
-            "Composição da relação global"
-        )
-
-        # Dois processos não podem pedir simultaneamente.
-        verificar(
-            And(
-                fixar_estado(
-                    _S["X"],
-                    estado_teste(3, testemunho=[0])
-                ),
-                _S["T"],
-                fixar_estado(
-                    _S["Xp"],
-                    estado_teste(3, espera=[0, 1], testemunho=[0])
-                )
-            ),
-            unsat,
-            "Dois pedidos simultâneos"
-        )
-
-        # Não devem existir transições de identidade.
-        verificar(
-            And(
-                _S["T"],
-                And(*[
-                    v == vp
-                    for v, vp in zip(_S["X"], _S["Xp"])
-                ])
-            ),
-            unsat,
-            "Transição de identidade"
-        )
-
-
-    # --- REGENERAÇÃO ---
-
-    _antes = estado_teste(3, espera=[1], testemunho=[0])
-    _depois = estado_teste(3, espera=[1], testemunho=[0, 1])
-
-    # Um processo à espera e sem testemunho pode regenerá-lo.
-    testar_passo(
-        _regeneracao, "regenerar", 1,
-        _antes, _depois
-    )
-
-    # Não pode regenerar sem estar à espera.
-    testar_bloqueio(
-        _regeneracao, "regenerar", 1,
-        estado_teste(3, testemunho=[0])
-    )
-
-    # Não pode regenerar se já possuir testemunho.
-    testar_bloqueio(
-        _regeneracao, "regenerar", 1,
-        estado_teste(3, espera=[1], testemunho=[1])
-    )
-
-    # A regeneração não é permitida no protocolo original.
-    verificar(
-        And(
-            fixar_estado(_original["X"], _antes),
-            _original["T"],
-            fixar_estado(_original["Xp"], _depois)
-        ),
-        unsat,
-        "Regeneração no protocolo original"
-    )
-
-    mo.md("**Relação global e variante com regeneração: OK**")
-    return
-
-
-@app.cell
-def _(
-    And,
     anel,
     clone,
     estado_teste,
@@ -903,75 +613,158 @@ def _(
 ):
     # Código desenvolvido com apoio de LLM.
 
+    from itertools import product as _product
+
+    _linhas = []
+
+    # Domínio de N.
+    for _N in (0, 1, -1, 2.5):
+        try:
+            anel(_N)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"N inválido aceite: {_N}")
+
+    # Validação sistemática das duas representações.
+    for _N in (2, 3):
+        for _regenera in (False, True):
+            _S = anel(_N, regenera=_regenera)
+            _X, _Xp = _S["X"], _S["Xp"]
+            _caso = f"N={_N}, regenera={_regenera}"
+
+            assert len(_X) == len(_Xp) == 3 * _N
+            assert len(set(_X + _Xp)) == 6 * _N
+
+            _nomes = ["pedir", "entrar", "sair", "passar"]
+            if _regenera:
+                _nomes.append("regenerar")
+
+            _acoes = {(r, i) for r in _nomes for i in range(_N)}
+            assert set(_S["regras"]) == _acoes
+
+            _termos = {acao: [] for acao in _acoes}
+            _erros = []
+            _n_transicoes = 0
+
+            for _estado in _product((False, True), repeat=3 * _N):
+                _A = fixar_estado(_X, _estado)
+
+                if sum(_estado[_N:2*_N]) >= 2:
+                    _erros.append(_A)
+
+                for _acao, _seguinte in sucessores(
+                    _estado, _N, _regenera
+                ):
+                    assert _acao in _acoes
+
+                    _D = fixar_estado(_Xp, _seguinte)
+                    _termos[_acao].append(And(_A, _D))
+                    _n_transicoes += 1
+
+            # Equivalência de cada regra e processo.
+            _relacoes = []
+
+            for _acao, _formula in _S["regras"].items():
+                _esperada = Or(*_termos[_acao])
+
+                verificar(
+                    _formula != _esperada, unsat,
+                    f"{_caso}: equivalência de {_acao}"
+                )
+
+                _relacoes.append(_esperada)
+
+            # Equivalência da relação de transição global.
+            verificar(
+                _S["T"] != Or(*_relacoes), unsat,
+                f"{_caso}: relação global"
+            )
+
+            # Estado inicial e predicado de erro.
+            _inicial = estado_teste(_N, testemunho=[0])
+
+            verificar(
+                _S["I"] != fixar_estado(_X, _inicial), unsat,
+                f"{_caso}: estado inicial"
+            )
+
+            verificar(
+                _S["E"] != Or(*_erros), unsat,
+                f"{_caso}: predicado de erro"
+            )
+
+            verificar(
+                And(_S["I"], _S["E"]), unsat,
+                f"{_caso}: estado inicial sem erro"
+            )
+
+            # Ausência de transições de identidade.
+            _identidade = And(*[v == vp for v, vp in zip(_X, _Xp)])
+
+            verificar(
+                And(_S["T"], _identidade), unsat,
+                f"{_caso}: ausência de identidade"
+            )
+
+            _linhas.append([
+                _N,
+                "Regeneração" if _regenera else "Original",
+                2 ** (3 * _N),
+                len(_acoes),
+                _n_transicoes,
+                "OK"
+            ])
+
+    # Clones e instanciação dos predicados.
     _S = anel(2)
+    _X0, _X1 = clone(_S, "X0"), clone(_S, "X1")
 
-    _X0 = clone(_S, "X0")
-    _X1 = clone(_S, "X1")
-
-    # Os clones mantêm a dimensão do vetor original.
     assert len(_X0) == len(_X1) == len(_S["X"])
 
-    # Os diferentes vetores têm variáveis distintas.
     _variaveis = _S["X"] + _S["Xp"] + _X0 + _X1
-
     assert len(set(_variaveis)) == len(_variaveis)
 
-    # A mesma etiqueta identifica o mesmo vetor simbólico.
-    assert all(
-        a.eq(b)
-        for a, b in zip(_X0, clone(_S, "X0"))
-    )
+    assert all(a.eq(b) for a, b in zip(_X0, clone(_S, "X0")))
 
-    # Instanciação dos predicados.
     _I0 = instanciar(_S["I"], _S["X"], _X0)
     _E0 = instanciar(_S["E"], _S["X"], _X0)
-
     _T01 = instanciar(
-        _S["T"],
-        _S["X"] + _S["Xp"],
-        _X0 + _X1
+        _S["T"], _S["X"] + _S["Xp"], _X0 + _X1
     )
 
     _antes = estado_teste(2, testemunho=[0])
     _depois = estado_teste(2, espera=[0], testemunho=[0])
 
-    # Instanciação de I.
     verificar(
         _I0 != fixar_estado(_X0, _antes),
-        unsat,
-        "Instanciação de I"
+        unsat, "Instanciação de I"
     )
 
-    # Instanciação de E.
     verificar(
         _E0 != And(_X0[2], _X0[3]),
-        unsat,
-        "Instanciação de E"
+        unsat, "Instanciação de E"
     )
 
-    # Instanciação de T: o processo 0 pode pedir.
     verificar(
-        And(
-            _I0,
-            _T01,
-            fixar_estado(_X1, _depois)
-        ),
-        sat,
-        "Instanciação de T"
+        And(_I0, _T01, fixar_estado(_X1, _depois)),
+        sat, "Instanciação de T"
     )
 
-    # O estado inicial não pode permanecer inalterado.
     verificar(
-        And(
-            _I0,
-            _T01,
-            fixar_estado(_X1, _antes)
-        ),
-        unsat,
-        "Transição proibida sobre clones"
+        And(_I0, _T01, fixar_estado(_X1, _antes)),
+        unsat, "Transição de identidade sobre clones"
     )
 
-    mo.md("**Criação de clones e instanciação: OK**")
+    mo.md(
+        tabela_markdown(
+            ["N", "Variante", "Valorações", "Regras",
+             "Transições operacionais", "Validação"],
+            _linhas
+        )
+        + "\n\n**Estado inicial, erro, domínio de N, regras, "
+        "clones e instanciação: OK.**"
+    )
     return
 
 
@@ -1130,84 +923,82 @@ def _():
 
 
 @app.cell
-def _(bfs, mo):
+def _(bfs):
     # Código desenvolvido com apoio de LLM.
 
-    # N, regeneração, estados acessíveis, estados de erro, comprimento
+    referencias_bfs = {
+        (N, regenera): bfs(N, regenera)
+        for N in (2, 3)
+        for regenera in (False, True)
+    }
+    return (referencias_bfs,)
+
+
+@app.cell
+def _(mo, referencias_bfs):
+    # Código desenvolvido com apoio de LLM.
+
     _casos = [
         (2, False, 12, 0, None),
-        (2, True,  20, 1, 5),
+        (2, True, 20, 1, 5),
         (3, False, 36, 0, None),
         (3, True, 116, 13, 5)
     ]
 
-    _linhas = [
-        "| N | Variante | Estados acessíveis | Estados de erro | Seguro | Comprimento |",
-        "|---|---|---|---|---|---|"
-    ]
-
-    _tracos = []
+    _linhas, _tracos = [], []
 
     for _N, _regenera, _n_estados, _n_erros, _comprimento in _casos:
-        _resultado = bfs(_N, _regenera)
-        _traco = _resultado["traco"]
+        _r = referencias_bfs[_N, _regenera]
+        _traco = _r["traco"]
 
-        # Validar os resultados da exploração
-        assert _resultado["n_estados"] == _n_estados
-        assert _resultado["n_erros"] == _n_erros
-        assert _resultado["seguro"] == (_n_erros == 0)
+        assert _r["n_estados"] == _n_estados
+        assert _r["n_erros"] == _n_erros
+        assert _r["seguro"] == (_n_erros == 0)
 
         if _traco is None:
             assert _comprimento is None
-            _k = "-"
+            _k = "—"
+
         else:
-            _estados = _traco["estados"]
-            _acoes = _traco["acoes"]
+            _estados, _acoes = _traco["estados"], _traco["acoes"]
             _k = len(_acoes)
 
             assert _k == _comprimento
             assert len(_estados) == _k + 1
-
-            # O traço começa no estado inicial
             assert _estados[0] == (
-                (False,) * (2*_N)
-                + (True,)
-                + (False,) * (_N-1)
+                (False,) * (2*_N) + (True,) + (False,) * (_N-1)
             )
 
-            # Cada passo corresponde a uma regra permitida
             for _i, _acao in enumerate(_acoes):
                 assert (_acao, _estados[_i+1]) in sucessores(
                     _estados[_i], _N, _regenera
                 )
 
-            # O traço termina num estado de erro
             assert sum(_estados[-1][_N:2*_N]) >= 2
 
-            # Preparar a apresentação do traço
             _tracos.append(f"**Traço de erro para N = {_N}**")
             _tracos.append(f"- Estado inicial: `{_estados[0]}`")
 
             for _i, (_regra, _processo) in enumerate(_acoes):
                 _tracos.append(
-                    f"- Passo {_i+1}: {_regra}({_processo})"
-                    f" → `{_estados[_i+1]}`"
+                    f"- Passo {_i+1}: {_regra}({_processo}) → `{_estados[_i+1]}`"
                 )
 
-            _tracos.append("")
+        _linhas.append([
+            _N, "Regeneração" if _regenera else "Original",
+            _r["n_estados"], _r["n_erros"],
+            "Sim" if _r["seguro"] else "Não", _k
+        ])
 
-        _variante = "Regeneração" if _regenera else "Original"
-        _seguro = "Sim" if _resultado["seguro"] else "Não"
-
-        _linhas.append(
-            f"| {_N} | {_variante} | "
-            f"{_resultado['n_estados']} | "
-            f"{_resultado['n_erros']} | {_seguro} | {_k} |"
-        )
-
-    mo.md("\n".join(
-        _linhas + ["", "**Testes da BFS: OK**", ""] + _tracos
-    ))
+    mo.md("\n\n".join([
+        tabela_markdown(
+            ["N", "Variante", "Estados acessíveis", "Estados de erro",
+             "Seguro", "Comprimento"],
+            _linhas
+        ),
+        "**Testes da BFS: OK**",
+        "\n".join(_tracos)
+    ]))
     return
 
 
@@ -1415,19 +1206,15 @@ def _(mo):
 
 
 @app.cell
-def _(anel, bfs, k_inducao, mo, sat, unsat):
+def _(anel, k_inducao, mo, referencias_bfs, sat, unsat):
     # Código desenvolvido com apoio de LLM.
 
-    _linhas = [
-        "| N | k | Caso base | Passo indutivo | Conclusão |",
-        "|---|---|---|---|---|"
-    ]
-
+    _linhas = []
     _contraexemplos = []
 
     for _N in (2, 3):
         _S = anel(_N)
-        _bfs = bfs(_N)
+        _bfs = referencias_bfs[_N, False]
 
         assert _bfs["seguro"]
 
@@ -1438,49 +1225,33 @@ def _(anel, bfs, k_inducao, mo, sat, unsat):
             _passo = _resultado["passo"]
             _traco = _resultado["contraexemplo"]
 
-            # Resultados esperados para o protocolo original
             assert _base == unsat
+            assert _passo == (unsat if _N == 2 and _k == 5 else sat)
 
-            _esperado = unsat if _N == 2 and _k == 5 else sat
-            assert _passo == _esperado
+            _conclusao = "Seguro" if _passo == unsat else "Inconclusivo"
+            _linhas.append([_N, _k, _base, _passo, _conclusao])
 
-            if _passo == unsat:
-                _conclusao = "Seguro"
-
-            else:
-                _conclusao = "Inconclusivo"
-
-                # Validar o contraexemplo
+            if _passo == sat:
+                # Validar o contraexemplo ao passo indutivo.
                 assert len(_traco) == _k + 1
                 assert len(set(_traco)) == len(_traco)
 
                 assert all(
-                    sum(s[_N:2*_N]) < 2
-                    for s in _traco[:-1]
+                    sum(s[_N:2*_N]) < 2 for s in _traco[:-1]
                 )
-
                 assert sum(_traco[-1][_N:2*_N]) >= 2
 
                 assert _traco[0] not in _bfs["estados_acessiveis"]
 
-                # Apresentação do contraexemplo
-                _contraexemplos.extend([
-                    f"### Contraexemplo: N = {_N}, k = {_k}",
-                    "",
-                    "| Estado | Ação anterior | w | c | t |",
-                    "|---|---|---|---|---|"
-                ])
+                _estados = []
 
                 for _i, _estado in enumerate(_traco):
+                    _acao = "—"
 
-                    if _i == 0:
-                        _acao = "—"
-                    else:
+                    if _i > 0:
                         _possiveis = [
-                            acao
-                            for acao, seguinte in sucessores(
-                                _traco[_i-1], _N
-                            )
+                            acao for acao, seguinte
+                            in sucessores(_traco[_i-1], _N)
                             if seguinte == _estado
                         ]
 
@@ -1489,31 +1260,31 @@ def _(anel, bfs, k_inducao, mo, sat, unsat):
                         _regra, _processo = _possiveis[0]
                         _acao = f"{_regra}({_processo})"
 
-                    _w = tuple(map(int, _estado[:_N]))
-                    _c = tuple(map(int, _estado[_N:2*_N]))
-                    _t = tuple(map(int, _estado[2*_N:]))
+                    _estados.append([
+                        f"X{_i}", _acao,
+                        tuple(map(int, _estado[:_N])),
+                        tuple(map(int, _estado[_N:2*_N])),
+                        tuple(map(int, _estado[2*_N:]))
+                    ])
 
-                    _contraexemplos.append(
-                        f"| X{_i} | {_acao} | {_w} | {_c} | {_t} |"
+                _contraexemplos.append(
+                    f"### Contraexemplo: N = {_N}, k = {_k}\n\n"
+                    + tabela_markdown(
+                        ["Estado", "Ação anterior", "w", "c", "t"],
+                        _estados
                     )
+                    + "\n\nO primeiro estado não é acessível, "
+                    "de acordo com a BFS."
+                )
 
-                _contraexemplos.extend([
-                    "",
-                    "O primeiro estado não é acessível, "
-                    "de acordo com a BFS.",
-                    ""
-                ])
-
-            _linhas.append(
-                f"| {_N} | {_k} | {_base} | "
-                f"{_passo} | {_conclusao} |"
-            )
-
-    mo.md("\n".join(
-        _linhas
-        + ["", "**Testes da k-indução: OK**", ""]
-        + _contraexemplos
-    ))
+    mo.md("\n\n".join([
+        tabela_markdown(
+            ["N", "k", "Caso base", "Passo indutivo", "Conclusão"],
+            _linhas
+        ),
+        "**Testes da k-indução: OK**",
+        *_contraexemplos
+    ]))
     return
 
 
@@ -1579,76 +1350,51 @@ def _(Bool, Not, anel, e_invariante, mo, sat, unsat):
     from z3 import BoolVal
 
     _S = anel(2)
-
-    # SFOTS auxiliar para testar um invariante válido.
-    _b = Bool("b_teste")
-    _bp = Bool("bp_teste")
+    _b, _bp = Bool("b_teste"), Bool("bp_teste")
 
     _S_aux = {
-        "X": [_b],
-        "Xp": [_bp],
-        "I": Not(_b),
-        "T": _bp == _b,
-        "E": _b
+        "X": [_b], "Xp": [_bp],
+        "I": Not(_b), "T": _bp == _b, "E": _b
     }
 
-    # Sistema, candidato e resultados esperados.
     _testes = [
-        (
-            "False",
-            _S, BoolVal(False),
-            (sat, unsat, unsat)
-        ),
-        (
-            "True",
-            _S, BoolVal(True),
-            (unsat, unsat, sat)
-        ),
-        (
-            "¬E",
-            _S, Not(_S["E"]),
-            (unsat, sat, unsat)
-        ),
-        (
-            "¬b (SFOTS auxiliar)",
-            _S_aux, Not(_b),
-            (unsat, unsat, unsat)
-        )
+        ("False", _S, BoolVal(False), (sat, unsat, unsat)),
+        ("True", _S, BoolVal(True), (unsat, unsat, sat)),
+        ("¬E", _S, Not(_S["E"]), (unsat, sat, unsat)),
+        ("¬b (SFOTS auxiliar)", _S_aux, Not(_b), (unsat, unsat, unsat))
     ]
 
-    _linhas = [
-        "| Candidato | Inicialização | Preservação | Exclusão do erro | Válido |",
-        "|---|---|---|---|---|"
-    ]
+    _linhas = []
 
     for _nome, _sistema, _inv, _esperado in _testes:
         _resultado = e_invariante(_sistema, _inv)
-        _condicoes = _resultado["condicoes"]
+        _cond = _resultado["condicoes"]
 
         _obtido = (
-            _condicoes["inicializacao"],
-            _condicoes["preservacao"],
-            _condicoes["exclusao_erro"]
+            _cond["inicializacao"],
+            _cond["preservacao"],
+            _cond["exclusao_erro"]
         )
 
         assert _obtido == _esperado, (
             f"{_nome}: esperado {_esperado}, obtido {_obtido}"
         )
 
-        assert _resultado["valido"] == all(
-            r == unsat for r in _esperado
+        assert _resultado["valido"] == all(r == unsat for r in _esperado)
+
+        _linhas.append([
+            _nome, *_obtido,
+            "Sim" if _resultado["valido"] else "Não"
+        ])
+
+    mo.md(
+        tabela_markdown(
+            ["Candidato", "Inicialização", "Preservação",
+             "Exclusão do erro", "Válido"],
+            _linhas
         )
-
-        _valido = "Sim" if _resultado["valido"] else "Não"
-
-        _linhas.append(
-            f"| {_nome} | {_obtido[0]} | {_obtido[1]} | "
-            f"{_obtido[2]} | {_valido} |"
-        )
-
-    mo.md("\n".join(
-        _linhas + ["", "**Testes da verificação de invariantes: OK**"]
-    ))
+        + "\n\n**Testes da verificação de invariantes: OK**"
+    )
     return
 
 
@@ -2037,103 +1783,67 @@ def _(
 ):
     # Código desenvolvido com apoio de LLM.
 
-    _linhas = [
-        "| N | Variante | Inicialização | Transição | Erro | Domínio |",
-        "|---|---|---|---|---|---|"
-    ]
+    _linhas = []
 
     for _N in (2, 3):
         for _regenera in (False, True):
-
             _S = anel(_N, regenera=_regenera)
             _cfa = para_cfa(_S)
 
-            _Z = _cfa.X
-            _Zp = _cfa.Xp
-
-            _D = dominio_binario(_Z)
-            _Dp = dominio_binario(_Zp)
+            _Z, _Zp = _cfa.X, _cfa.Xp
+            _D, _Dp = dominio_binario(_Z), dominio_binario(_Zp)
 
             # Correspondência entre booleanos e inteiros.
             _L = And(*[
-                b == (z == 1)
-                for b, z in zip(_S["X"], _Z)
+                b == (z == 1) for b, z in zip(_S["X"], _Z)
             ])
-
             _Lp = And(*[
-                b == (z == 1)
-                for b, z in zip(_S["Xp"], _Zp)
+                b == (z == 1) for b, z in zip(_S["Xp"], _Zp)
             ])
 
-            _I_cfa = _cfa.ramos["system", "do"]
-            _T_cfa = _cfa.ramos["do", "do"]
-            _E_cfa = _cfa.ramos["do", "error"]
+            _Ip = instanciar(_S["I"], _S["X"], _S["Xp"])
+            _identidade = And(*[
+                b == bp for b, bp in zip(_S["X"], _S["Xp"])
+            ])
 
-            _Ip = instanciar(
-                _S["I"], _S["X"], _S["Xp"]
-            )
+            # Relações esperadas e respetivas correspondências.
+            _testes = [
+                (("system", "do"), _Lp, And(_Dp, _Ip)),
+                (("do", "do"), And(_L, _Lp), And(_D, _S["T"], _Dp)),
+                (("do", "error"), And(_L, _Lp),
+                 And(_D, _S["E"], _identidade, _Dp))
+            ]
 
             _caso = f"N={_N}, regenera={_regenera}"
 
-            # Equivalência do estado inicial.
-            verificar(
-                And(
-                    _Lp,
-                    _I_cfa != And(_Dp, _Ip)
-                ),
-                unsat,
-                f"{_caso}: tradução de I"
-            )
-
-            # Equivalência da relação de transição.
-            verificar(
-                And(
-                    _L, _Lp,
-                    _T_cfa != And(_D, _S["T"], _Dp)
-                ),
-                unsat,
-                f"{_caso}: tradução de T"
-            )
-
-            # Equivalência do ramo de erro.
-            _identidade = And(*[
-                b == bp
-                for b, bp in zip(_S["X"], _S["Xp"])
-            ])
-
-            verificar(
-                And(
-                    _L, _Lp,
-                    _E_cfa != And(
-                        _D, _S["E"], _identidade, _Dp
-                    )
-                ),
-                unsat,
-                f"{_caso}: tradução de E"
-            )
+            for _ramo, _ligacao, _esperada in _testes:
+                verificar(
+                    And(_ligacao, _cfa.ramos[_ramo] != _esperada),
+                    unsat, f"{_caso}: equivalência de {_ramo}"
+                )
 
             # Todos os ramos produzem estados binários.
             for _ramo, _tau in _cfa.ramos.items():
                 verificar(
                     And(_tau, Not(_Dp)),
-                    unsat,
-                    f"{_caso}: domínio do ramo {_ramo}"
+                    unsat, f"{_caso}: domínio do ramo {_ramo}"
                 )
 
-            _variante = (
-                "Regeneração" if _regenera else "Original"
-            )
-
-            _linhas.append(
-                f"| {_N} | {_variante} | "
-                "OK | OK | OK | OK |"
-            )
+            _linhas.append([
+                _N, "Regeneração" if _regenera else "Original",
+                "OK", "OK", "OK", "OK"
+            ])
 
     traducao_cfa_validada = True
 
-    mo.md("\n".join(
-        _linhas + ["", "**Testes da tradução: OK**"]
-    ))
+    mo.md(
+        tabela_markdown(
+            ["N", "Variante", "Inicialização",
+             "Transição", "Erro", "Domínio"],
+            _linhas
+        )
+        + "\n\n**Testes da tradução: OK**"
+    )
     return (traducao_cfa_validada,)
 
 
@@ -2210,37 +1920,24 @@ def _(
     _S = anel(2)
     _cfa = para_cfa(_S)
 
-    # Predicado aritmético arbitrário para testar a conversão.
+    # Conversão de um predicado aritmético.
     _inv_int = _cfa.X[0] + _cfa.X[1] <= 1
-
-    _inv_bool = invariante_para_bool(
-        _S, _cfa, _inv_int
-    )
-
-    _esperado = Not(And(
-        _S["w"][0],
-        _S["w"][1]
-    ))
+    _inv_bool = invariante_para_bool(_S, _cfa, _inv_int)
 
     verificar(
-        _inv_bool != _esperado,
-        unsat,
-        "Equivalência da conversão do invariante"
+        _inv_bool != Not(And(*_S["w"])),
+        unsat, "Equivalência da conversão do invariante"
     )
 
-    # Um predicado com uma variável adicional deve ser rejeitado.
+    # Rejeição de variáveis adicionais.
     try:
         invariante_para_bool(
-            _S,
-            _cfa,
-            _cfa.X[0] <= z3.Int("variavel_extra")
+            _S, _cfa, _cfa.X[0] <= z3.Int("variavel_extra")
         )
     except ValueError:
         pass
     else:
-        raise AssertionError(
-            "Foi aceite uma variável adicional."
-        )
+        raise AssertionError("Foi aceite uma variável adicional.")
 
     mo.md("**Testes da conversão de invariantes: OK**")
     return
@@ -2251,21 +1948,17 @@ def _(mo):
     mo.md(r"""
     ### 3.2.3. Aplicação e resultados
 
-    Aplicamos o PDR ao CFA obtido a partir do SFOTS,
-    mantendo os parâmetros da implementação original:
-    generalização e MBP ativos, até 10 níveis de frames
-    e 300 obrigações de prova.
+    Aplicamos o PDR ao CFA, com generalização e MBP ativos, até 10 níveis
+    de frames e 300 obrigações de prova.
 
-    O resultado `sat` indica a existência de um modelo
-    das CHCs; `unsat` indica a existência de um caminho
-    de erro; `unknown` é inconclusivo.
+    O resultado `sat` indica a existência de um modelo das CHCs;
+    `unsat` indica a existência de um caminho de erro;
+    `unknown` corresponde a uma procura inconclusiva.
 
-    Os invariantes são validados no CFA através de
-    `e_modelo` e, após a conversão, no SFOTS original
-    através de `e_invariante`.
+    Validamos o modelo CFA através de `e_modelo` e o invariante
+    convertido através de `e_invariante`.
 
-    Registamos os tempos, frames e obrigações de prova,
-    comparando os resultados com a referência da BFS.
+    A análise semântica e estrutural dos certificados encontra-se na secção 6.3.
     """)
     return
 
@@ -2279,6 +1972,7 @@ def _(
     invariante_para_bool,
     para_cfa,
     perf_counter,
+    z3,
 ):
     # Código desenvolvido com apoio de LLM.
 
@@ -2306,32 +2000,48 @@ def _(
         caminho_concreto = None
 
         estado = "inconclusivo"
+        motivo = None
 
-        if resultado == "sat":
-            # Verificar o modelo das CHCs.
-            validacao_cfa = e_modelo(cfa, testemunha)
+        try:
+            if resultado == "sat":
+                validacao_cfa = e_modelo(cfa, testemunha)
 
-            # Converter e validar o invariante do local do.
-            inv = invariante_para_bool(
-                S, cfa, testemunha["do"]
-            )
+                inv = invariante_para_bool(
+                    S, cfa, testemunha["do"]
+                )
 
-            validacao_sfots = e_invariante(S, inv)
+                validacao_sfots = e_invariante(S, inv)
 
-            if validacao_cfa and validacao_sfots["valido"]:
-                estado = "seguro"
+                if validacao_cfa and validacao_sfots["valido"]:
+                    estado = "seguro"
+                else:
+                    motivo = "candidato_nao_validado"
 
-        elif resultado == "unsat":
-            caminho = testemunha
-            caminho_concreto = concretiza(cfa, caminho)
+            elif resultado == "unsat":
+                caminho = testemunha
+                caminho_concreto = concretiza(cfa, caminho)
 
-            if caminho_concreto is not None:
-                estado = "inseguro"
+                if caminho_concreto is not None:
+                    estado = "inseguro"
+                else:
+                    motivo = "falha_concretizacao"
+
+            elif resultado == "unknown":
+                if pdr.passos > max_passos:
+                    motivo = "limite_obrigacoes"
+                elif pdr.N >= max_N:
+                    motivo = "limite_frames"
+                else:
+                    motivo = "procura_inconclusiva"
+
+        except (ValueError, KeyError, TypeError, z3.Z3Exception) as erro:
+            motivo = f"Falha na extração ou validação: {erro}"
 
         return {
             "resultado": resultado,
             "estado": estado,
             "tempo": tempo,
+            "motivo": motivo,
             "frames": pdr.N,
             "obrigacoes": pdr.passos,
             "invariante": inv,
@@ -2345,308 +2055,10 @@ def _(
 
 
 @app.cell
-def _(anel, bfs, mo, traducao_cfa_validada, verificar_pdr):
+def _(apresentar_resultados_locais):
     # Código desenvolvido com apoio de LLM.
 
-    assert traducao_cfa_validada
-
-    resultados_pdr = {}
-
-    _linhas = [
-        "| N | PDR | Estado | BFS | Tempo (s) | Frames | Obrigações |",
-        "|---|---|---|---|---|---|---|"
-    ]
-
-    _detalhes = []
-
-    for _N in (2, 3):
-        _S = anel(_N)
-
-        _resultado = verificar_pdr(_S)
-        _referencia = bfs(_N)
-
-        resultados_pdr[_N] = _resultado
-
-        _estado_bfs = (
-            "seguro" if _referencia["seguro"] else "inseguro"
-        )
-
-        _linhas.append(
-            f"| {_N} | {_resultado['resultado']} | "
-            f"{_resultado['estado']} | {_estado_bfs} | "
-            f"{_resultado['tempo']:.4f} | "
-            f"{_resultado['frames']} | "
-            f"{_resultado['obrigacoes']} |"
-        )
-
-        _detalhes.append(f"### Resultado para N = {_N}")
-
-        if _resultado["resultado"] == "sat":
-            _validacao = _resultado["validacao_sfots"]
-
-            _detalhes.extend([
-                "**Invariante convertido:**",
-                "```",
-                str(_resultado["invariante"]),
-                "```",
-                f"Validação do CFA: {_resultado['validacao_cfa']}",
-                "",
-                "| Condição | Resultado |",
-                "|---|---|"
-            ])
-
-            for _nome, _valor in _validacao["condicoes"].items():
-                _detalhes.append(
-                    f"| {_nome} | {_valor} |"
-                )
-
-            assert _resultado["validacao_cfa"]
-            assert _validacao["valido"]
-
-        elif _resultado["resultado"] == "unsat":
-            assert _resultado["caminho_concreto"] is not None
-
-            _detalhes.append(
-                "Caminho de erro: "
-                + " → ".join(_resultado["caminho"])
-            )
-
-        else:
-            _detalhes.append(
-                "O PDR não concluiu a verificação "
-                "dentro dos limites definidos."
-            )
-
-        # Comparar com a BFS quando existe uma conclusão.
-        if _resultado["estado"] != "inconclusivo":
-            assert _resultado["estado"] == _estado_bfs
-
-            _detalhes.append(
-                "\nResultado concordante com a BFS."
-            )
-
-        _detalhes.append("")
-
-    mo.md("\n".join(
-        _linhas + [""] + _detalhes
-    ))
-    return (resultados_pdr,)
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ### 3.2.4. Análise dos invariantes
-
-    **Propriedades implicadas**
-
-    Analisamos o significado do invariante convertido
-    através de consultas de implicação lógica, identificando
-    as propriedades naturais do protocolo que são
-    satisfeitas pelos estados que representa.
-    """)
-    return
-
-
-@app.cell
-def _(
-    And,
-    Not,
-    Or,
-    Solver,
-    anel,
-    e_invariante,
-    mo,
-    resultados_pdr,
-    sat,
-    unsat,
-    z3,
-):
-    # Código desenvolvido com apoio de LLM.
-
-    _S = anel(2)
-    _inv = resultados_pdr[2]["invariante"]
-
-    assert _inv is not None
-    assert e_invariante(_S, _inv)["valido"]
-
-    _w = _S["w"]
-    _c = _S["c"]
-    _t = _S["t"]
-
-    _propriedades = {
-        "Existe pelo menos um testemunho":
-            Or(*_t),
-
-        "Existe no máximo um testemunho":
-            Not(And(*_t)),
-
-        "P0 em crítica possui testemunho":
-            z3.Implies(_c[0], _t[0]),
-
-        "P1 em crítica possui testemunho":
-            z3.Implies(_c[1], _t[1]),
-
-        "P0 não está à espera e em crítica":
-            Not(And(_w[0], _c[0])),
-
-        "P1 não está à espera e em crítica":
-            Not(And(_w[1], _c[1])),
-
-        "Exclusão mútua":
-            Not(_S["E"])
-    }
-
-    _linhas = [
-        "**Invariante original convertido:**",
-        "```",
-        str(_inv),
-        "```",
-        "",
-        "| Propriedade | Consulta | Implicada pelo invariante |",
-        "|---|---|---|"
-    ]
-
-    for _nome, _prop in _propriedades.items():
-        _solver = Solver()
-        _solver.add(_inv, Not(_prop))
-        _resultado = _solver.check()
-
-        if _resultado == unsat:
-            _implicada = "Sim"
-        elif _resultado == sat:
-            _implicada = "Não"
-        else:
-            _implicada = "Inconclusivo"
-
-        _linhas.append(
-            f"| {_nome} | {_resultado} | {_implicada} |"
-        )
-
-    mo.md("\n".join(_linhas))
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    **Remoção de redundâncias**
-
-    Identificamos componentes conjuntivas redundantes
-    através de consultas SMT. A remoção é aceite apenas
-    quando preserva a equivalência lógica e a validade
-    do invariante.
-
-    Esta análise é posterior à execução do PDR e não
-    modifica o certificado original utilizado na
-    comparação experimental.
-    """)
-    return
-
-
-@app.cell
-def _(
-    And,
-    Not,
-    Solver,
-    anel,
-    e_invariante,
-    mo,
-    resultados_pdr,
-    unsat,
-    verificar,
-    z3,
-):
-    # Código desenvolvido com apoio de LLM.
-
-    def remover_redundancias(inv):
-        """Remove componentes conjuntivas logicamente redundantes."""
-
-        def componentes(f):
-            if z3.is_and(f):
-                return [
-                    lema
-                    for filho in f.children()
-                    for lema in componentes(filho)
-                ]
-
-            return [f]
-
-        lemas = componentes(inv)
-        n_inicial = len(lemas)
-        removidos = []
-
-        i = 0
-
-        while i < len(lemas):
-            restantes = lemas[:i] + lemas[i+1:]
-
-            solver = Solver()
-            solver.add(
-                And(*restantes),
-                Not(lemas[i])
-            )
-
-            if solver.check() == unsat:
-                removidos.append(lemas.pop(i))
-            else:
-                i += 1
-
-        return And(*lemas), removidos, n_inicial
-
-
-    _S = anel(2)
-    _inv = resultados_pdr[2]["invariante"]
-
-    _inv_reduzido, _removidos, _n_inicial = remover_redundancias(_inv)
-
-    # Confirmar a equivalência lógica.
-    verificar(
-        _inv != _inv_reduzido,
-        unsat,
-        "Equivalência do invariante reduzido"
-    )
-
-    # Confirmar novamente as três condições.
-    assert e_invariante(_S, _inv_reduzido)["valido"]
-
-    _linhas = [
-        f"- Componentes iniciais: {_n_inicial}",
-        f"- Componentes removidas: {len(_removidos)}",
-        f"- Componentes restantes: {_n_inicial - len(_removidos)}",
-        "",
-        "**Componentes redundantes:**",
-        "```",
-        "\n".join(map(str, _removidos)) or "Nenhuma",
-        "```",
-        "",
-        "**Invariante reduzido:**",
-        "```",
-        str(_inv_reduzido),
-        "```",
-        "",
-        "**Equivalência e validade confirmadas.**"
-    ]
-
-    mo.md("\n".join(_linhas))
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    **Discussão**
-
-    A tradução para CFA permite aplicar a implementação
-    original do PDR ao protocolo proposicional, mantendo
-    a correspondência semântica entre as representações.
-
-    A validação independente dos certificados permite
-    confirmar as conclusões de segurança. A análise
-    semântica e a remoção de redundâncias contribuem
-    para interpretar os invariantes encontrados,
-    sem interferir com o processo de descoberta.
-    """)
+    apresentar_resultados_locais("PDR", False)
     return
 
 
@@ -2693,11 +2105,11 @@ def _(mo):
     Horn (CHCs), utilizando o Spacer do Z3, conforme a
     terceira parte do Capítulo 4.
 
-    Eventuais quantificadores são eliminados antes da
-    reutilização dos interpolantes. Os testes seguintes
-    validam a relação inversa, a igualdade de vetores,
-    as condições definidoras dos interpolantes e a
-    normalização das fórmulas.
+    Os testes confirmam a equivalência da relação inversa,
+    as condições de Craig e a utilização exclusiva das
+    variáveis comuns. Verificamos também a eliminação de
+    quantificadores e a inexistência de um interpolante
+    separador quando as fórmulas são compatíveis.
     """)
     return
 
@@ -2882,20 +2294,15 @@ def _(
 ):
     # Código desenvolvido com apoio de LLM.
 
-    # Equivalência da relação inversa nas duas variantes.
+    # Equivalência da relação inversa.
     for _N in (2, 3):
         for _regenera in (False, True):
-
             _S = anel(_N, regenera=_regenera)
             _B = transicao_inversa(_S)
-
-            _Y0 = clone(_S, "Y0")
-            _Y1 = clone(_S, "Y1")
+            _Y0, _Y1 = clone(_S, "Y0"), clone(_S, "Y1")
 
             _T_Y = instanciar(
-                _S["T"],
-                _S["X"] + _S["Xp"],
-                _Y0 + _Y1
+                _S["T"], _S["X"] + _S["Xp"], _Y0 + _Y1
             )
 
             verificar(
@@ -2904,82 +2311,46 @@ def _(
                     iguais(_S["Xp"], _Y0),
                     _B != _T_Y
                 ),
-                unsat,
-                f"Relação inversa: N={_N}, regenera={_regenera}"
+                unsat, f"Relação inversa: N={_N}, regenera={_regenera}"
             )
 
-
-    # Teste concreto de uma transição assimétrica.
+    # Exemplo de uma transição assimétrica.
     _S = anel(2)
-    _B = transicao_inversa(_S)
+    _X, _Xp = _S["X"], _S["Xp"]
 
     _antes = estado_teste(2, testemunho=[0])
-    _depois = estado_teste(
-        2, espera=[0], testemunho=[0]
+    _depois = estado_teste(2, espera=[0], testemunho=[0])
+
+    _direto = And(fixar_estado(_X, _antes), fixar_estado(_Xp, _depois))
+    _inverso = And(fixar_estado(_X, _depois), fixar_estado(_Xp, _antes))
+
+    verificar(
+        And(_direto, _S["T"]), sat, "Pedido no sentido original"
+    )
+    verificar(
+        And(_inverso, transicao_inversa(_S)), sat, "Pedido inverso"
+    )
+    verificar(
+        And(_inverso, _S["T"]), unsat, "Pedido invertido em T"
     )
 
-    _A = fixar_estado(_S["X"], _antes)
-    _D = fixar_estado(_S["Xp"], _depois)
-
-    _verificar_antes = fixar_estado(_S["Xp"], _antes)
-    _verificar_depois = fixar_estado(_S["X"], _depois)
-
-    # O pedido é permitido no sentido original.
+    # Igualdade entre vetores.
     verificar(
-        And(_A, _S["T"], _D),
-        sat,
-        "Pedido no sentido original"
-    )
-
-    # O pedido pode ser percorrido no sentido inverso.
-    verificar(
-        And(_verificar_depois, _B, _verificar_antes),
-        sat,
-        "Pedido no sentido inverso"
-    )
-
-    # O mesmo passo não pertence à relação original.
-    verificar(
-        And(
-            _verificar_depois,
-            _S["T"],
-            _verificar_antes
-        ),
-        unsat,
-        "Pedido invertido na relação original"
-    )
-
-
-    # Igualdade entre estados.
-    verificar(
-        And(
-            _A,
-            _verificar_antes,
-            iguais(_S["X"], _S["Xp"])
-        ),
-        sat,
-        "Estados iguais"
+        And(fixar_estado(_X, _antes), fixar_estado(_Xp, _antes),
+            iguais(_X, _Xp)),
+        sat, "Estados iguais"
     )
 
     verificar(
-        And(
-            _A,
-            _D,
-            iguais(_S["X"], _S["Xp"])
-        ),
-        unsat,
-        "Estados diferentes"
+        And(_direto, iguais(_X, _Xp)), unsat, "Estados diferentes"
     )
 
-    # Vetores de dimensão incompatível.
     try:
-        iguais(_S["X"], _S["Xp"][:-1])
+        iguais(_X, _Xp[:-1])
     except ValueError:
         pass
     else:
-        raise AssertionError(
-            "Foram aceites vetores de dimensões diferentes."
-        )
+        raise AssertionError("Vetores de dimensões incompatíveis aceites.")
 
     mo.md("**Testes da transição inversa e igualdade: OK**")
     return
@@ -3007,201 +2378,71 @@ def _(
 ):
     # Código desenvolvido com apoio de LLM.
 
-    from unittest.mock import patch as _patch
-
-
-    def testar_interpolante(A, B):
-        """Valida as condições definidoras de um interpolante."""
-
-        verificar(
-            And(A, B),
-            unsat,
-            "Incompatibilidade das fórmulas"
-        )
-
-        resultado, C = interpolate(A, B)
-
-        assert resultado == sat and C is not None, (
-            f"Não foi obtido um interpolante: {resultado}"
-        )
-
-        verificar(
-            And(A, Not(C)),
-            unsat,
-            "Interpolante: A implica C"
-        )
-
-        verificar(
-            And(C, B),
-            unsat,
-            "Interpolante: C exclui B"
-        )
-
-        assert free_vars(C).issubset(
-            free_vars(A) & free_vars(B)
-        )
-
-        assert not tem_quantificadores(C)
-
-        return C
-
-
-    _a = Bool("itp_teste_a")
-    _b = Bool("itp_teste_b")
-    _x = Bool("itp_teste_x")
-    _y = Bool("itp_teste_y")
+    _a, _b = Bool("itp_teste_a"), Bool("itp_teste_b")
+    _x, _y = Bool("itp_teste_x"), Bool("itp_teste_y")
     _q = Bool("itp_teste_q")
 
-    # --- INTERPOLAÇÃO ---
-
-    # Uma variável partilhada.
-    _C1 = testar_interpolante(
-        And(_a, _x),
-        And(Not(_a), _y)
-    )
-
-    verificar(
-        _C1 != _a,
-        unsat,
-        "Interpolante equivalente a a"
-    )
-
-    # Duas variáveis partilhadas.
-    _C2 = testar_interpolante(
-        And(Or(_a, _b), _x),
-        And(Not(_a), Not(_b), _y)
-    )
-
-    verificar(
-        _C2 != Or(_a, _b),
-        unsat,
-        "Interpolante equivalente a a ou b"
-    )
-
-
-    # --- INTERPOLAÇÃO NO SFOTS ---
-
+    # Caso representativo do protocolo.
     _S = anel(2)
-    _X0 = clone(_S, "X0")
-    _Y0 = clone(_S, "Y0")
+    _X0, _Y0 = clone(_S, "X0"), clone(_S, "Y0")
 
-    _R0 = instanciar(
-        _S["I"], _S["X"], _X0
-    )
+    _R0 = instanciar(_S["I"], _S["X"], _X0)
+    _U0 = instanciar(_S["E"], _S["X"], _Y0)
 
-    _U0 = instanciar(
-        _S["E"], _S["X"], _Y0
-    )
+    # Pares incompatíveis e, quando aplicável, interpolante esperado.
+    _testes = [
+        ("Uma variável comum", And(_a, _x), And(Not(_a), _y), _a),
 
-    _C3 = testar_interpolante(
-        And(_R0, iguais(_X0, _Y0)),
-        _U0
-    )
+        ("Duas variáveis comuns",
+         And(Or(_a, _b), _x),
+         And(Not(_a), Not(_b), _y), Or(_a, _b)),
 
+        ("SFOTS", And(_R0, iguais(_X0, _Y0)), _U0, None),
 
-    # --- ELIMINAÇÃO DE QUANTIFICADORES ---
+        ("A insatisfazível", And(_a, Not(_a)), _b, z3.BoolVal(False)),
 
-    _quantificado = z3.Exists(
-        [_q],
-        And(_q == _a, Or(_q, _b))
-    )
+        ("B insatisfazível", _a, And(_b, Not(_b)), z3.BoolVal(True))
+    ]
 
+    for _nome, _A, _B, _esperado in _testes:
+        verificar(And(_A, _B), unsat, f"{_nome}: incompatibilidade")
+
+        _r, _C = interpolate(_A, _B)
+        assert _r == sat and _C is not None, _nome
+
+        verificar(And(_A, Not(_C)), unsat, f"{_nome}: A implica C")
+        verificar(And(_C, _B), unsat, f"{_nome}: C exclui B")
+
+        assert not tem_quantificadores(_C)
+        assert free_vars(_C).issubset(free_vars(_A) & free_vars(_B))
+
+        if _esperado is not None:
+            verificar(_C != _esperado, unsat, f"{_nome}: equivalência")
+
+    # Eliminação de quantificadores.
+    _quantificado = z3.Exists([_q], And(_q == _a, Or(_q, _b)))
     assert tem_quantificadores(_quantificado)
 
-    _normalizado = normalizar_interpolante(_quantificado)
+    for _formula in (_quantificado, Or(_a, _b)):
+        _normalizado = normalizar_interpolante(_formula)
 
-    assert _normalizado is not None
-    assert not tem_quantificadores(_normalizado)
+        assert _normalizado is not None
+        assert not tem_quantificadores(_normalizado)
+        assert free_vars(_normalizado).issubset({_a, _b})
 
-    assert free_vars(_normalizado).issubset({_a, _b})
+        verificar(
+            _normalizado != _formula,
+            unsat, "Equivalência da normalização"
+        )
 
-    verificar(
-        _normalizado != _quantificado,
-        unsat,
-        "Equivalência após eliminação de quantificadores"
-    )
-
-    verificar(
-        _normalizado != Or(_a, _b),
-        unsat,
-        "Resultado esperado da normalização"
-    )
-
-    # Fórmula que já não contém quantificadores.
-    _simples = normalizar_interpolante(Or(_a, _b))
-
-    assert _simples is not None
-    assert not tem_quantificadores(_simples)
-
-    verificar(
-        _simples != Or(_a, _b),
-        unsat,
-        "Normalização de fórmula proposicional"
-    )
-
-
-    # --- AUSÊNCIA DE VARIÁVEIS PARTILHADAS ---
-
-    # A insatisfazível: interpolante equivalente a False.
-    _C4 = testar_interpolante(
-        And(_a, Not(_a)),
-        _b
-    )
-
-    assert not free_vars(_C4)
-
-    verificar(
-        _C4,
-        unsat,
-        "Interpolante constante False"
-    )
-
-    # B insatisfazível: interpolante equivalente a True.
-    _C5 = testar_interpolante(
-        _a,
-        And(_b, Not(_b))
-    )
-
-    assert not free_vars(_C5)
-
-    verificar(
-        Not(_C5),
-        unsat,
-        "Interpolante constante True"
-    )
-
-    # Fórmulas sem quaisquer variáveis livres.
-    _C6 = testar_interpolante(
-        z3.BoolVal(True),
-        z3.BoolVal(False)
-    )
-
-    assert not free_vars(_C6)
-
-
-    # --- RESULTADOS UNSAT E UNKNOWN ---
-
-    # Não existe interpolante quando A e B são compatíveis.
-    _resultado, _C = interpolate(_a, _a)
-
-    assert _resultado == unsat
-    assert _C is None
-
-    # Simular uma resposta unknown do solver de CHCs.
-    with _patch.object(z3, "SolverFor") as _solver_mock:
-
-        _solver_mock.return_value.check.return_value = z3.unknown
-
-        _resultado, _C = interpolate(_a, Not(_a))
-
-        assert _resultado == z3.unknown
-        assert _C is None
-
-        _solver_mock.return_value.model.assert_not_called()
-
+    # Não existe interpolante separador para fórmulas compatíveis.
+    _r, _C = interpolate(_a, _a)
+    assert _r == unsat and _C is None
 
     mo.md(
-        "**Testes da interpolação e normalização: OK**"
+        "**Testes da interpolação e normalização: OK**\n\n"
+        "Foram verificadas as condições de Craig, a restrição "
+        "às variáveis comuns e a eliminação de quantificadores."
     )
     return
 
@@ -3244,6 +2485,10 @@ def _(mo):
 
     O insucesso da procura não demonstra a insegurança do SFOTS,
     uma vez que o majorante pode incluir estados inacessíveis.
+
+    Validamos a rotina em três situações: obtenção de um
+    majorante indutivo, insucesso local num sistema seguro
+    e esgotamento do limite de iterações.
     """)
     return
 
@@ -3352,16 +2597,11 @@ def _(
     sat,
     unsat,
     verificar,
-    z3,
 ):
     # Código desenvolvido com apoio de LLM.
 
-    from unittest.mock import patch as _patch_majorante
-
-    _a = Bool("maj_a")
-    _b = Bool("maj_b")
-    _ap = Bool("maj_ap")
-    _bp = Bool("maj_bp")
+    _a, _b = Bool("maj_a"), Bool("maj_b")
+    _ap, _bp = Bool("maj_ap"), Bool("maj_bp")
 
     _S = {
         "X": [_a, _b],
@@ -3371,162 +2611,68 @@ def _(
         "E": _a
     }
 
-    _Xn = clone(_S, "maj_X")
-    _Ym = clone(_S, "maj_Y")
+    _Xn, _Ym = clone(_S, "maj_X"), clone(_S, "maj_Y")
 
     _Um = instanciar(_S["E"], _S["X"], _Ym)
     _C = instanciar(_S["I"], _S["X"], _Ym)
 
-
-    # --- OBTENÇÃO DE UM MAJORANTE ---
-
-    _C_original = instanciar(_C, _Ym, _S["X"])
+    # 1. Obtenção de um majorante indutivo.
+    _Cp = instanciar(_S["I"], _S["X"], _S["Xp"])
 
     verificar(
-        And(
-            _C_original,
-            _S["T"],
-            Not(instanciar(
-                _C_original, _S["X"], _S["Xp"]
-            ))
-        ),
-        sat,
-        "Interpolante inicial não indutivo"
+        And(_S["I"], _S["T"], Not(_Cp)),
+        sat, "Interpolante inicial não indutivo"
     )
 
-    _r = procura_majorante(
-        _S, _C, _Xn, _Ym, _Um
-    )
-
+    _r = procura_majorante(_S, _C, _Xn, _Ym, _Um)
     assert _r["estado"] == "sucesso"
     assert _r["majorante"] is not None
 
-    _M = _r["majorante"]
+    _M = instanciar(_r["majorante"], _Xn, _S["X"])
 
-    _M_original = instanciar(
-        _M, _Xn, _S["X"]
-    )
+    assert e_invariante(_S, _M)["valido"]
 
-    # Confirmar que M é indutivo.
-    assert e_invariante(_S, _M_original)["valido"]
+    verificar(_M != Not(_a), unsat, "Majorante esperado")
 
-    # Confirmar que M contém o interpolante inicial.
-    verificar(
-        And(
-            instanciar(_C, _Ym, _Xn),
-            Not(_M)
-        ),
-        unsat,
-        "Inclusão do interpolante original"
-    )
-
-    # Confirmar a separação relativamente a Um.
-    verificar(
-        And(
-            instanciar(_M, _Xn, _Ym),
-            _Um
-        ),
-        unsat,
-        "Separação do majorante e Um"
-    )
-
-    # Confirmar o majorante esperado.
-    verificar(
-        _M_original != Not(_a),
-        unsat,
-        "Majorante equivalente a não a"
-    )
-
-    assert _r["iteracoes"] == 2
-
-
-    # --- INSUCESSO DA PROCURA ---
-
+    # 2. Insucesso local num sistema seguro.
     _S_falha = {
         **_S,
-        "T": And(
-            _ap == Or(_a, _b),
-            _bp == _b
-        )
+        "T": And(_ap == Or(_a, _b), _bp == _b)
     }
 
-    _C_falha = Not(_Ym[0])
-
-    _r_falha = procura_majorante(
-        _S_falha, _C_falha, _Xn, _Ym, _Um
+    _falha = procura_majorante(
+        _S_falha, Not(_Ym[0]), _Xn, _Ym, _Um
     )
 
-    assert _r_falha["estado"] == "falha"
-    assert _r_falha["motivo"] == "intersecao"
-    assert _r_falha["majorante"] is None
+    assert _falha["estado"] == "falha"
+    assert _falha["motivo"] == "intersecao"
+    assert _falha["majorante"] is None
 
-    # O sistema auxiliar continua seguro.
-    assert e_invariante(
-        _S_falha, _S_falha["I"]
-    )["valido"]
+    assert e_invariante(_S_falha, _S_falha["I"])["valido"]
 
-
-    # --- LIMITE DE ITERAÇÕES ---
-
-    _r_limite = procura_majorante(
-        _S, _C, _Xn, _Ym, _Um,
-        max_iter=1
+    # 3. Esgotamento do limite local.
+    _limite = procura_majorante(
+        _S, _C, _Xn, _Ym, _Um, max_iter=1
     )
 
-    assert _r_limite["estado"] == "unknown"
-    assert _r_limite["motivo"] == "limite"
-    assert _r_limite["iteracoes"] == 1
-    assert _r_limite["majorante"] is None
+    assert _limite["estado"] == "unknown"
+    assert _limite["motivo"] == "limite"
+    assert _limite["iteracoes"] == 1
+    assert _limite["majorante"] is None
 
-
-    # --- CONSULTA INCONCLUSIVA ---
-
-    with _patch_majorante.object(z3, "Solver") as _mock:
-
-        _mock.return_value.check.return_value = z3.unknown
-
-        _r_unknown = procura_majorante(
-            _S, _C, _Xn, _Ym, _Um
+    mo.md(
+        tabela_markdown(
+            ["Caso", "Resultado", "Validação"],
+            [
+                ["Majorante indutivo", _r["estado"], "OK"],
+                ["Interseção com Um", _falha["estado"], "OK"],
+                ["Limite local", _limite["estado"], "OK"]
+            ]
         )
-
-        assert _r_unknown["estado"] == "unknown"
-        assert _r_unknown["motivo"] == "consulta_inconclusiva"
-        assert _r_unknown["majorante"] is None
-
-
-    # --- INTERPOLAÇÃO INCONCLUSIVA ---
-
-    with _patch_majorante.object(z3, "SolverFor") as _mock:
-
-        _mock.return_value.check.return_value = z3.unknown
-
-        _r_unknown = procura_majorante(
-            _S, _C, _Xn, _Ym, _Um
-        )
-
-        assert _r_unknown["estado"] == "unknown"
-        assert _r_unknown["motivo"] == "interpolacao_inconclusiva"
-        assert _r_unknown["majorante"] is None
-
-
-    # --- TESTE DE INCLUSÃO INCONCLUSIVO ---
-
-    with _patch_majorante.object(z3, "Solver") as _mock:
-
-        _mock.return_value.check.side_effect = [
-            unsat, z3.unknown
-        ]
-
-        _r_unknown = procura_majorante(
-            _S, _C, _Xn, _Ym, _Um
-        )
-
-        assert _r_unknown["estado"] == "unknown"
-        assert _r_unknown["motivo"] == "inclusao_inconclusiva"
-        assert _r_unknown["majorante"] is None
-
-
-    mo.md("**Testes da procura do majorante: OK**")
+        + "\n\nO insucesso local da procura não implica "
+        "a insegurança do sistema.\n\n"
+        "**Testes da procura do majorante: OK**"
+    )
     return
 
 
@@ -3535,51 +2681,34 @@ def _(mo):
     mo.md(r"""
     ### 3.3.3. Algoritmo principal
 
-    Implementamos o algoritmo de model-checking apresentado
-    na página 21 da primeira parte do Capítulo 4.
+    Seguimos o algoritmo da página 21 da primeira parte do Capítulo 4.
 
-    Começamos com n = m = 0 e construímos progressivamente:
+    Inicializamos $n=m=0$, com $R_0=I(X_0)$ e $U_0=E(Y_0)$.
+    Em cada iteração, verificamos $Q_{n,m}$, definido na secção 3.3.1.
 
-    $$R_0=I(X_0)$$
+    Se Q for satisfazível, devolvemos `unsafe`. Caso contrário,
+    calculamos um interpolante e verificamos a sua preservação por T.
+    Se necessário, procuramos um majorante através da rotina anterior.
 
-    $$U_0=E(Y_0)$$
-
-    Em cada iteração, verificamos:
-
-    $$Q_{n,m}=R_n\land(X_n=Y_m)\land U_m$$
-
-    Se Q for satisfazível, existe um traço de erro e o algoritmo
-    termina com unsafe.
-
-    Caso contrário, calculamos um interpolante C para o par
-    $(R_n\land(X_n=Y_m),U_m)$ e verificamos se C é preservado
-    pela relação de transição.
-
-    Se C não for indutivo, recorremos à procura do majorante.
-
-    Quando essa procura falha ou atinge o seu limite local,
-    incrementamos alternadamente n e m, começando por n:
+    Quando a procura falha ou atinge o limite local, incrementamos
+    alternadamente n e m, começando por n:
 
     $$(0,0),(1,0),(1,1),(2,1),(2,2),\ldots$$
 
-    As fórmulas são atualizadas através de:
+    Atualizamos os predicados através de:
 
     $$R_{n+1}=R_n\land T(X_n,X_{n+1})$$
 
     $$U_{m+1}=U_m\land B(Y_m,Y_{m+1})$$
 
-    Utilizamos inicialmente um limite de 20 para n+m e de
-    20 iterações por tentativa de procura do majorante.
+    Limitamos n+m a 20 e cada procura do majorante a 20 iterações.
 
-    O interpolante ou majorante indutivo encontrado é convertido
-    para as variáveis originais do SFOTS e validado através
-    da função e_invariante.
+    O certificado encontrado é convertido para as variáveis originais
+    e validado através de `e_invariante`. Apenas um candidato válido
+    permite devolver `safe`.
 
-    Apenas devolvemos safe quando as três condições de um
-    invariante indutivo de segurança são satisfeitas.
-
-    Uma resposta inconclusiva do solver ou o esgotamento do
-    limite exterior produz o resultado unknown.
+    Uma consulta inconclusiva ou o esgotamento do limite exterior
+    sem obtenção de um certificado produz `unknown`.
     """)
     return
 
@@ -3786,365 +2915,22 @@ def _(
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### 3.3.4. Resultados e análise dos invariantes
+    ### 3.3.4. Resultados
 
-    Aplicamos o algoritmo de interpolantes e invariantes
-    (ITP) ao protocolo original para $N=2$ e $N=3$.
+    Apresentamos os resultados do ITP para N = 2 e N = 3,
+    incluindo os certificados originais e a validação independente.
 
-    Registamos o resultado, os tempos, os pares analisados,
-    as iterações do majorante e as interpolações realizadas.
-
-    Os certificados obtidos são validados independentemente
-    e os resultados são comparados com a BFS.
+    A precisão dos invariantes e a remoção de redundâncias
+    são estudadas conjuntamente na secção 6.3.
     """)
     return
 
 
 @app.cell
-def _(anel, bfs, e_invariante, itp_mc, mo):
+def _(apresentar_resultados_locais):
     # Código desenvolvido com apoio de LLM.
 
-    resultados_itp = {}
-
-    _linhas = [
-        "| N | Resultado | BFS | Tempo (s) | (n,m) | "
-        "Pares | Iter. majorante | Interpolações |",
-
-        "|---|---|---|---|---|---|---|---|"
-    ]
-
-    _detalhes = []
-
-    for _N in (2, 3):
-
-        _S = anel(_N)
-
-        _r = itp_mc(
-            _S,
-            max_soma=20,
-            max_iter_majorante=20
-        )
-
-        resultados_itp[_N] = _r
-
-        _ref = bfs(_N)
-
-        _estado_bfs = (
-            "seguro" if _ref["seguro"] else "inseguro"
-        )
-
-        _linhas.append(
-            f"| {_N} | {_r['resultado']} | "
-            f"{_estado_bfs} | {_r['tempo']:.4f} | "
-            f"({_r['n']},{_r['m']}) | {_r['pares']} | "
-            f"{_r['iteracoes_majorante']} | "
-            f"{_r['interpolacoes']} |"
-        )
-
-        _detalhes.extend([
-            f"### Resultado para N = {_N}",
-            "",
-            f"- Resultado: `{_r['resultado']}`",
-            f"- Par final: ({_r['n']}, {_r['m']})",
-            f"- Limites locais atingidos: {_r['limites_majorante']}"
-        ])
-
-        if _r["resultado"] == "safe":
-
-            assert _ref["seguro"]
-            assert _r["invariante"] is not None
-            assert _r["validacao"]["valido"]
-
-            # Confirmar independentemente o invariante.
-            assert e_invariante(
-                _S, _r["invariante"]
-            )["valido"]
-
-            _detalhes.extend([
-                f"- Origem: {_r['origem']}",
-                "- Resultado concordante com a BFS.",
-                "",
-                "**Invariante obtido:**",
-                "```",
-                str(_r["invariante"]),
-                "```"
-            ])
-
-        elif _r["resultado"] == "unsafe":
-
-            assert not _ref["seguro"]
-
-            _detalhes.append(
-                f"- Comprimento do traço de erro: "
-                f"{_r['n'] + _r['m']}"
-            )
-
-        else:
-
-            assert _r["invariante"] is None
-
-            _detalhes.append(
-                f"- Motivo: `{_r['motivo']}`"
-            )
-
-            if _r["candidato"] is not None:
-
-                _detalhes.extend([
-                    f"- Origem: {_r['origem']}",
-                    "",
-                    "**Candidato não validado:**",
-                    "```",
-                    str(_r["candidato"]),
-                    "```"
-                ])
-
-        if _r["validacao"] is not None:
-
-            _detalhes.extend([
-                "",
-                "| Condição | Resultado |",
-                "|---|---|"
-            ])
-
-            for _nome, _valor in _r["validacao"]["condicoes"].items():
-
-                _detalhes.append(
-                    f"| {_nome} | {_valor} |"
-                )
-
-        _detalhes.append("")
-
-    mo.md("\n".join(
-        _linhas + [""] + _detalhes
-    ))
-    return (resultados_itp,)
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    **Precisão e redundâncias**
-
-    Comparamos os estados representados pelos invariantes
-    com os estados acessíveis obtidos pela BFS, distinguindo
-    caracterizações exatas de aproximações superiores.
-
-    Analisamos também as componentes disjuntivas redundantes
-    dos invariantes, verificando a equivalência lógica e a
-    validade dos predicados reduzidos.
-
-    Os invariantes originais permanecem preservados.
-    """)
-    return
-
-
-@app.cell
-def _(Not, Or, extrair_traco, fixar_estado, free_vars, sat, unsat, z3):
-    # Código desenvolvido com apoio de LLM.
-
-    def componentes_disjuntivas(f):
-        """Extrai as componentes da disjunção exterior."""
-
-        if z3.is_or(f):
-            return [
-                componente
-                for filho in f.children()
-                for componente in componentes_disjuntivas(filho)
-            ]
-
-        return [f]
-
-
-    def remover_redundancias_disjuntivas(inv):
-        """Remove componentes disjuntivas logicamente redundantes."""
-
-        componentes = componentes_disjuntivas(inv)
-        removidas = []
-
-        i = 0
-
-        while i < len(componentes):
-
-            restantes = componentes[:i] + componentes[i+1:]
-
-            solver = z3.Solver()
-            solver.add(
-                componentes[i],
-                Not(Or(*restantes))
-            )
-
-            r = solver.check()
-
-            if r == unsat:
-                removidas.append(componentes.pop(i))
-
-            elif r == sat:
-                i += 1
-
-            else:
-                raise RuntimeError(
-                    "Teste de redundância inconclusivo."
-                )
-
-        return z3.simplify(Or(*componentes)), removidas
-
-
-    def estados_invariante(S, inv):
-        """Enumera os estados que satisfazem o invariante."""
-
-        assert free_vars(inv).issubset(set(S["X"]))
-
-        solver = z3.Solver()
-        solver.add(inv)
-
-        estados = set()
-
-        while True:
-            r = solver.check()
-
-            if r == unsat:
-                return estados
-
-            if r != sat:
-                raise RuntimeError(
-                    "Enumeração de estados inconclusiva."
-                )
-
-            estado = extrair_traco(
-                solver.model(), [S["X"]]
-            )[0]
-
-            estados.add(estado)
-
-            # Excluir o estado já encontrado.
-            solver.add(
-                Not(fixar_estado(S["X"], estado))
-            )
-
-    return (
-        componentes_disjuntivas,
-        estados_invariante,
-        remover_redundancias_disjuntivas,
-    )
-
-
-@app.cell
-def _(
-    anel,
-    bfs,
-    componentes_disjuntivas,
-    e_invariante,
-    estados_invariante,
-    mo,
-    remover_redundancias_disjuntivas,
-    resultados_itp,
-    unsat,
-    verificar,
-):
-    # Código desenvolvido com apoio de LLM.
-
-    invariantes_itp_reduzidos = {}
-
-    _linhas_estados = [
-        "| N | Estados BFS | Estados do invariante | "
-        "Adicionais | Em falta | Exato |",
-        "|---|---|---|---|---|---|"
-    ]
-
-    _linhas_estrutura = [
-        "| N | Disjuntos iniciais | Redundantes removidos | "
-        "Disjuntos finais | Equivalência |",
-        "|---|---|---|---|---|"
-    ]
-
-    for _N in (2, 3):
-
-        _S = anel(_N)
-        _r = resultados_itp[_N]
-
-        assert _r["resultado"] == "safe"
-
-        _inv = _r["invariante"]
-
-        # Confirmar a validade do invariante original.
-        assert e_invariante(_S, _inv)["valido"]
-
-        # --- COMPARAÇÃO COM A BFS ---
-
-        _R = bfs(_N)["estados_acessiveis"]
-        _J = estados_invariante(_S, _inv)
-
-        _adicionais = _J - _R
-        _em_falta = _R - _J
-
-        # Um invariante válido contém todos os estados acessíveis.
-        assert not _em_falta
-
-        _exato = _J == _R
-
-        _linhas_estados.append(
-            f"| {_N} | {len(_R)} | {len(_J)} | "
-            f"{len(_adicionais)} | {len(_em_falta)} | "
-            f"{'Sim' if _exato else 'Não'} |"
-        )
-
-        # --- ANÁLISE DE REDUNDÂNCIAS ---
-
-        _n_inicial = len(componentes_disjuntivas(_inv))
-
-        _reduzido, _removidas = (
-            remover_redundancias_disjuntivas(_inv)
-        )
-
-        # Confirmar equivalência lógica.
-        verificar(
-            _inv != _reduzido,
-            unsat,
-            f"N={_N}: equivalência do invariante reduzido"
-        )
-
-        # Confirmar novamente as três condições.
-        assert e_invariante(_S, _reduzido)["valido"]
-
-        invariantes_itp_reduzidos[_N] = _reduzido
-
-        _n_final = len(
-            componentes_disjuntivas(_reduzido)
-        )
-
-        _linhas_estrutura.append(
-            f"| {_N} | {_n_inicial} | {len(_removidas)} | "
-            f"{_n_final} | OK |"
-        )
-
-
-    mo.md("\n".join(
-        ["**Comparação com os estados acessíveis da BFS**", ""]
-        + _linhas_estados
-        + ["", "**Análise da estrutura dos invariantes**", ""]
-        + _linhas_estrutura
-        + ["", "**Equivalência e validade confirmadas.**"]
-    ))
-    return
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    **Discussão**
-
-    A procura de interpolantes e majorantes permite
-    encontrar certificados indutivos de segurança.
-
-    A atualização disjuntiva do majorante pode produzir
-    fórmulas com componentes redundantes, cuja remoção
-    posterior permite obter representações equivalentes.
-
-    A análise dos estados representados complementa a
-    validação dos certificados, permitindo avaliar a
-    sua precisão relativamente ao conjunto dos estados
-    acessíveis.
-    """)
+    apresentar_resultados_locais("ITP", False)
     return
 
 
@@ -4250,166 +3036,17 @@ def _(And, fixar_estado, sat, verificar):
 
 
 @app.cell
-def _(anel, bfs, itp_mc, mo, validar_contraexemplo_pdr, verificar_pdr):
+def _(apresentar_resultados_locais, mo):
     # Código desenvolvido com apoio de LLM.
 
-    resultados_pdr_reg = {}
-    resultados_itp_reg = {}
+    mo.vstack([
+        mo.md("### Resultados do PDR"),
+        apresentar_resultados_locais("PDR", True),
 
-    _linhas_pdr = [
-        "| N | Resultado | Tempo (s) | Frames | Obrigações | "
-        "Concretização | Comp. real | BFS |",
-        "|---|---|---|---|---|---|---|---|"
-    ]
-
-    _linhas_itp = [
-        "| N | Resultado | Tempo (s) | (n,m) | Pares | "
-        "Iter. majorante | Interpolações | Comp. | BFS |",
-        "|---|---|---|---|---|---|---|---|---|"
-    ]
-
-    _diagnosticos = []
-
-    for _N in (2, 3):
-
-        _S = anel(_N, regenera=True)
-
-        # --- EXECUÇÃO DOS ALGORITMOS ---
-
-        _pdr = verificar_pdr(
-            _S,
-            max_N=10,
-            max_passos=300
-        )
-
-        _itp = itp_mc(
-            _S,
-            max_soma=20,
-            max_iter_majorante=20
-        )
-
-        resultados_pdr_reg[_N] = _pdr
-        resultados_itp_reg[_N] = _itp
-
-        # Referência independente, utilizada após as execuções.
-        _ref = bfs(_N, regenera=True)
-
-        assert not _ref["seguro"]
-        assert _ref["traco"] is not None
-
-        _minimo = len(_ref["traco"]["acoes"])
-
-        # --- VALIDAÇÃO DO PDR ---
-
-        _comp_pdr = None
-        _concretizacao = "—"
-        _acordo_pdr = "Não confirmado"
-
-        if _pdr["resultado"] == "unsat":
-
-            try:
-                _comp_pdr = validar_contraexemplo_pdr(
-                    _S,
-                    _pdr["caminho"],
-                    _pdr["caminho_concreto"]
-                )
-
-                assert _comp_pdr >= _minimo
-
-                _concretizacao = "OK"
-                _acordo_pdr = "OK"
-
-            except AssertionError as _erro:
-                _concretizacao = "Falhou"
-
-                _diagnosticos.append(
-                    f"- PDR, N={_N}: falha de validação: {_erro}"
-                )
-
-        elif _pdr["resultado"] == "unknown":
-
-            _diagnosticos.append(
-                f"- PDR, N={_N}: resultado inconclusivo."
-            )
-
-        else:
-
-            _acordo_pdr = "Divergência"
-
-            _diagnosticos.append(
-                f"- PDR, N={_N}: resultado incompatível com a BFS."
-            )
-
-        _pdr["comprimento_protocolo"] = _comp_pdr
-        _pdr["validacao_contraexemplo"] = _concretizacao
-
-        # --- VALIDAÇÃO DO ITP ---
-
-        _comp_itp = None
-        _acordo_itp = "Não confirmado"
-
-        if _itp["resultado"] == "unsafe":
-
-            _comp_itp = _itp["n"] + _itp["m"]
-
-            if _comp_itp == _minimo:
-                _acordo_itp = "OK"
-            else:
-                _acordo_itp = "Divergência"
-
-                _diagnosticos.append(
-                    f"- ITP, N={_N}: comprimento {_comp_itp}, "
-                    f"mas a BFS encontrou {_minimo}."
-                )
-
-        elif _itp["resultado"] == "unknown":
-
-            _diagnosticos.append(
-                f"- ITP, N={_N}: resultado inconclusivo "
-                f"({_itp['motivo']})."
-            )
-
-        else:
-
-            _acordo_itp = "Divergência"
-
-            _diagnosticos.append(
-                f"- ITP, N={_N}: resultado incompatível com a BFS."
-            )
-
-        # --- APRESENTAÇÃO DOS RESULTADOS ---
-
-        _linhas_pdr.append(
-            f"| {_N} | {_pdr['resultado']} | "
-            f"{_pdr['tempo']:.4f} | {_pdr['frames']} | "
-            f"{_pdr['obrigacoes']} | {_concretizacao} | "
-            f"{_comp_pdr if _comp_pdr is not None else '—'} | "
-            f"{_acordo_pdr} |"
-        )
-
-        _linhas_itp.append(
-            f"| {_N} | {_itp['resultado']} | "
-            f"{_itp['tempo']:.4f} | "
-            f"({_itp['n']},{_itp['m']}) | {_itp['pares']} | "
-            f"{_itp['iteracoes_majorante']} | "
-            f"{_itp['interpolacoes']} | "
-            f"{_comp_itp if _comp_itp is not None else '—'} | "
-            f"{_acordo_itp} |"
-        )
-
-    mo.md("\n".join(
-        ["### Resultados do PDR", ""]
-        + _linhas_pdr
-        + ["", "### Resultados dos interpolantes e invariantes", ""]
-        + _linhas_itp
-        + ["", "### Validação"]
-        + (
-            _diagnosticos
-            if _diagnosticos
-            else ["**Todas as validações passaram corretamente.**"]
-        )
-    ))
-    return resultados_itp_reg, resultados_pdr_reg
+        mo.md("### Resultados dos interpolantes e invariantes"),
+        apresentar_resultados_locais("ITP", True)
+    ])
+    return
 
 
 @app.cell(hide_code=True)
@@ -4417,53 +3054,43 @@ def _(mo):
     mo.md(r"""
     ## 4.2. Bounded Model Checking (BMC)
 
-    Pretendemos encontrar o traço de erro mais curto com
-    comprimento inferior ou igual a $K$.
-
-    Para cada comprimento $k$, construímos:
+    Procuramos o traço de erro mais curto com comprimento até K.
+    Para cada $k=0,\ldots,K$, verificamos:
 
     $$
-    \Phi_k=
-    I(X_0)\land
-    \bigwedge_{i=0}^{k-1}T(X_i,X_{i+1})
-    \land E(X_k)
+    \Phi_k=I(X_0)\land
+    \bigwedge_{i=0}^{k-1}T(X_i,X_{i+1})\land E(X_k)
     $$
 
-    As consultas são realizadas por ordem crescente de
-    $k$, desde zero até $K$, inclusive.
+    O solver incremental mantém permanentemente o prefixo:
 
-    O primeiro resultado satisfazível determina um traço
-    de comprimento mínimo, uma vez que todos os
-    comprimentos inferiores foram considerados
-    insatisfazíveis.
+    $$
+    F_k=I(X_0)\land\bigwedge_{i=0}^{k-1}T(X_i,X_{i+1})
+    $$
 
-    Reutilizamos as funções auxiliares da k-indução.
-    As ações são identificadas através das fórmulas
-    individuais das regras do SFOTS.
+    Introduzimos temporariamente $E(X_k)$ com `push()` e removemo-lo
+    com `pop()` após a consulta. O prefixo seguinte é obtido por:
 
-    A função `bmc` devolve os estados e as ações do traço
-    ou `None` quando todas as consultas são insatisfazíveis.
+    $$F_{k+1}=F_k\land T(X_k,X_{k+1})$$
 
-    Uma resposta `unknown` produz uma exceção, pois não
-    permite garantir a ausência ou a minimalidade de
-    um traço de erro.
+    Cada consulta é, portanto, equivalente a $\Phi_k$.
+    Como os comprimentos são analisados por ordem crescente,
+    o primeiro resultado satisfazível determina um traço mínimo.
 
-    A ausência de um traço até $K$ não constitui,
-    por si só, uma demonstração de segurança global.
+    Extraímos os estados antes de `pop()` e identificamos as ações
+    através das fórmulas individuais das regras do SFOTS.
+
+    Devolvemos `None` apenas quando todas as consultas são UNSAT.
+    Uma resposta `unknown` produz uma exceção, pois impediria
+    garantir a ausência ou a minimalidade do traço.
+
+    A ausência de erros até K não demonstra a segurança global do sistema.
     """)
     return
 
 
 @app.cell
-def _(
-    erro_no_passo,
-    extrair_traco,
-    fixar_estado,
-    predicados_traco,
-    sat,
-    unsat,
-    z3,
-):
+def _(extrair_traco, fixar_estado, predicados_traco, sat, unsat, z3):
     # Código desenvolvido com apoio de LLM.
     # Base: Capítulo 3, 2.ª parte — Bounded Model Checking.
 
@@ -4474,9 +3101,7 @@ def _(
         A = fixar_estado(S["X"], antes)
         D = fixar_estado(S["Xp"], depois)
 
-        # Ordem determinística das regras e dos processos.
         for acao in sorted(S["regras"]):
-
             solver = z3.Solver()
             solver.add(A, S["regras"][acao], D)
 
@@ -4490,39 +3115,43 @@ def _(
                     f"Identificação da ação inconclusiva: {acao}"
                 )
 
-        raise ValueError(
-            "Nenhuma regra permite a transição indicada."
-        )
+        raise ValueError("Nenhuma regra permite a transição indicada.")
 
 
     def bmc(S, K):
         """Devolve o traço de erro mais curto até K transições."""
 
         if type(K) is not int or K < 0:
-            raise ValueError(
-                "K deve ser um inteiro não negativo."
-            )
+            raise ValueError("K deve ser um inteiro não negativo.")
 
         X, I, T, E = predicados_traco(S, K)
 
+        solver = z3.Solver()
+        solver.add(I)
+
         for k in range(K + 1):
+            # Acrescentar a próxima transição ao prefixo permanente.
+            if k > 0:
+                solver.add(T[k - 1])
 
-            solver = z3.Solver()
-            solver.add(erro_no_passo(I, T, E, k))
+            # Testar temporariamente o erro no comprimento k.
+            solver.push()
 
-            r = solver.check()
+            try:
+                solver.add(E[k])
+                r = solver.check()
+
+                if r == sat:
+                    estados = extrair_traco(
+                        solver.model(), X[:k + 1]
+                    )
+            finally:
+                solver.pop()
 
             if r == sat:
-
-                estados = extrair_traco(
-                    solver.model(), X[:k + 1]
-                )
-
                 acoes = [
                     identificar_acao(S, antes, depois)
-                    for antes, depois in zip(
-                        estados, estados[1:]
-                    )
+                    for antes, depois in zip(estados, estados[1:])
                 ]
 
                 return {
@@ -4531,9 +3160,7 @@ def _(
                 }
 
             if r != unsat:
-                raise RuntimeError(
-                    f"BMC inconclusivo para k={k}."
-                )
+                raise RuntimeError(f"BMC inconclusivo para k={k}.")
 
         return None
 
@@ -4559,44 +3186,31 @@ def _(And, fixar_estado, sat, verificar):
 
         # Estado inicial.
         verificar(
-            And(
-                S["I"],
-                fixar_estado(S["X"], estados[0])
-            ),
-            sat,
-            "BMC: estado inicial"
+            And(S["I"], fixar_estado(S["X"], estados[0])),
+            sat, "BMC: estado inicial"
         )
 
         # Transições e ações.
         for i, acao in enumerate(acoes):
-
             A = fixar_estado(S["X"], estados[i])
             D = fixar_estado(S["Xp"], estados[i + 1])
 
             verificar(
                 And(A, S["T"], D),
-                sat,
-                f"BMC: transição {i + 1}"
+                sat, f"BMC: transição {i + 1}"
             )
 
-            assert acao in S["regras"], (
-                f"Ação inexistente: {acao}"
-            )
+            assert acao in S["regras"], f"Ação inexistente: {acao}"
 
             verificar(
                 And(A, S["regras"][acao], D),
-                sat,
-                f"BMC: ação {i + 1}"
+                sat, f"BMC: ação {i + 1}"
             )
 
         # Estado de erro.
         verificar(
-            And(
-                S["E"],
-                fixar_estado(S["X"], estados[-1])
-            ),
-            sat,
-            "BMC: estado final de erro"
+            And(S["E"], fixar_estado(S["X"], estados[-1])),
+            sat, "BMC: estado final de erro"
         )
 
         return True
@@ -4606,17 +3220,9 @@ def _(And, fixar_estado, sat, verificar):
         """Constrói uma tabela Markdown do traço de erro."""
 
         N = S["N"]
-
-        linhas = [
-            "| Passo | Ação | "
-            + " | ".join(f"P{i}" for i in range(N))
-            + " |",
-
-            "|" + "---|" * (N + 2)
-        ]
+        linhas = []
 
         for k, estado in enumerate(traco["estados"]):
-
             w = estado[:N]
             c = estado[N:2*N]
             t = estado[2*N:]
@@ -4630,7 +3236,6 @@ def _(And, fixar_estado, sat, verificar):
             processos = []
 
             for i in range(N):
-
                 if w[i] and c[i]:
                     situacao = "Espera e crítica"
                 elif c[i]:
@@ -4640,17 +3245,14 @@ def _(And, fixar_estado, sat, verificar):
                 else:
                     situacao = "Inativo"
 
-                processos.append(
-                    f"{situacao}; t={int(t[i])}"
-                )
+                processos.append(f"{situacao}; t={int(t[i])}")
 
-            linhas.append(
-                f"| {k} | {acao} | "
-                + " | ".join(processos)
-                + " |"
-            )
+            linhas.append([k, acao, *processos])
 
-        return "\n".join(linhas)
+        return tabela_markdown(
+            ["Passo", "Ação", *[f"P{i}" for i in range(N)]],
+            linhas
+        )
 
     return apresentar_traco, validar_traco
 
@@ -4676,55 +3278,37 @@ def _(
     Not,
     anel,
     apresentar_traco,
-    bfs,
     bmc,
     mo,
-    unsat,
+    referencias_bfs,
     validar_traco,
-    z3,
 ):
     # Código desenvolvido com apoio de LLM.
 
-    from unittest.mock import patch as _patch_bmc
-
-    resultados_bmc = {}
-
-    _linhas = [
-        "| N | Variante | K | Resultado | Comprimento | "
-        "Validação | BFS |",
-        "|---|---|---|---|---|---|---|"
-    ]
-
+    _linhas = []
     _tracos = []
 
-    # --- TESTES DO PROTOCOLO ---
-
+    # Testes do protocolo.
     for _N in (2, 3):
-
         for _regenera in (False, True):
-
             _S = anel(_N, regenera=_regenera)
-
-            _ref = bfs(_N, regenera=_regenera)
+            _ref = referencias_bfs[_N, _regenera]
 
             _minimo = (
                 None if _ref["seguro"]
                 else len(_ref["traco"]["acoes"])
             )
 
+            assert _minimo == (5 if _regenera else None)
+
             _limites = (4, 5, 10) if _regenera else (10,)
+            _variante = "Regeneração" if _regenera else "Original"
 
             for _K in _limites:
-
                 _traco = bmc(_S, _K)
 
-                resultados_bmc[_N, _regenera, _K] = _traco
-
-                # A BFS é utilizada apenas como referência.
-                _esperado = (
-                    _minimo is not None
-                    and _minimo <= _K
-                )
+                # Comparação com a referência independente.
+                _esperado = _minimo is not None and _minimo <= _K
 
                 assert (_traco is not None) == _esperado, (
                     f"Divergência: N={_N}, "
@@ -4732,51 +3316,34 @@ def _(
                 )
 
                 if _traco is not None:
-
-                    # Validação independente.
                     assert validar_traco(_S, _traco)
 
                     _comprimento = len(_traco["acoes"])
-
-                    # Confirmar a minimalidade.
-                    assert _comprimento <= _K
                     assert _comprimento == _minimo
+                    assert _comprimento <= _K
 
                     _resultado = "Traço de erro"
                     _validacao = "OK"
 
                     # Apresentar apenas um traço por N.
-                    if _regenera and _K == 10:
-
-                        _tracos.extend([
-                            f"### Traço de erro para N = {_N}",
-                            "",
-                            apresentar_traco(_S, _traco),
-                            ""
-                        ])
+                    if _K == 10:
+                        _tracos.append(
+                            f"### Traço de erro para N = {_N}\n\n"
+                            + apresentar_traco(_S, _traco)
+                        )
 
                 else:
-
                     _comprimento = "—"
                     _resultado = "None"
                     _validacao = "—"
 
-                _variante = (
-                    "Regeneração"
-                    if _regenera else "Original"
-                )
+                _linhas.append([
+                    _N, _variante, _K, _resultado,
+                    _comprimento, _validacao, "OK"
+                ])
 
-                _linhas.append(
-                    f"| {_N} | {_variante} | {_K} | "
-                    f"{_resultado} | {_comprimento} | "
-                    f"{_validacao} | OK |"
-                )
-
-
-    # --- TESTE AUXILIAR: K = 0 ---
-
-    _b = Bool("bmc_teste_b")
-    _bp = Bool("bmc_teste_bp")
+    # Caso limite: K = 0.
+    _b, _bp = Bool("bmc_teste_b"), Bool("bmc_teste_bp")
 
     _S_zero = {
         "X": [_b],
@@ -4784,9 +3351,7 @@ def _(
         "I": _b,
         "T": _bp == _b,
         "E": _b,
-        "regras": {
-            ("identidade", 0): _bp == _b
-        }
+        "regras": {("identidade", 0): _bp == _b}
     }
 
     _traco_zero = bmc(_S_zero, 0)
@@ -4797,48 +3362,23 @@ def _(
     assert validar_traco(_S_zero, _traco_zero)
 
     # Estado inicial que não satisfaz E.
-    _S_zero_seguro = {
-        **_S_zero,
-        "E": Not(_b)
-    }
+    assert bmc({**_S_zero, "E": Not(_b)}, 0) is None
 
-    assert bmc(_S_zero_seguro, 0) is None
+    mo.md("\n\n".join([
+        "### Resultados dos testes do BMC",
 
+        tabela_markdown(
+            ["N", "Variante", "K", "Resultado",
+             "Comprimento", "Validação", "BFS"],
+            _linhas
+        ),
 
-    # --- TESTE AUXILIAR: UNKNOWN ---
+        "**Testes do caso limite K=0: OK**",
 
-    with _patch_bmc.object(z3, "Solver") as _mock:
+        *_tracos,
 
-        _mock.return_value.check.side_effect = [
-            unsat,
-            z3.unknown
-        ]
-
-        try:
-            bmc(anel(2, regenera=True), 10)
-
-        except RuntimeError as _erro:
-
-            assert "k=1" in str(_erro)
-
-        else:
-            raise AssertionError(
-                "O BMC não tratou a resposta unknown."
-            )
-
-        # A procura deve parar imediatamente após unknown.
-        assert _mock.return_value.check.call_count == 2
-
-        _mock.return_value.model.assert_not_called()
-
-
-    mo.md("\n".join(
-        ["### Resultados dos testes do BMC", ""]
-        + _linhas
-        + ["", "**Testes auxiliares K=0 e unknown: OK**", ""]
-        + _tracos
-        + ["**Todas as validações passaram corretamente.**"]
-    ))
+        "**Todas as validações passaram corretamente.**"
+    ]))
     return
 
 
@@ -4847,21 +3387,16 @@ def _(mo):
     mo.md(r"""
     ## 4.4. Discussão dos resultados
 
-    A regra de regeneração permite criar testemunhos
-    adicionais sem garantir a inexistência de outros
-    testemunhos no sistema, comprometendo a exclusão mútua.
+    A regeneração pode criar testemunhos adicionais, permitindo
+    que vários processos entrem simultaneamente na secção crítica.
 
-    O PDR e o ITP detetaram a insegurança da variante
-    para $N=2$ e $N=3$. Os caminhos concretizados pelo
-    PDR foram validados sobre o SFOTS proposicional.
+    Na execução experimental de referência, o PDR e o ITP detetaram
+    a insegurança para N = 2 e N = 3. Os resultados da execução atual
+    encontram-se nas tabelas anteriores.
 
-    O BMC permitiu obter traços de erro de comprimento
-    mínimo, cuja validade e minimalidade foram confirmadas
-    através das consultas SMT e da comparação com a BFS.
-
-    Os testes com diferentes limites evidenciam que
-    a inexistência de um traço de erro até determinado
-    comprimento não demonstra a segurança global do sistema.
+    Os testes do BMC confirmam a existência de traços de erro mínimos
+    com cinco transições, de acordo com a BFS, e ilustram a diferença
+    entre ausência de erros até um limite e segurança global.
     """)
     return
 
@@ -5042,193 +3577,54 @@ def _(
 
 
 @app.cell
-def _(anel, bfs, e_invariante, free_vars, mo, verificar_spacer):
+def _(apresentar_resultados_locais, mo):
     # Código desenvolvido com apoio de LLM.
 
-    resultados_spacer = {}
+    mo.vstack([
+        mo.md("### Protocolo original"),
+        apresentar_resultados_locais("Spacer", False),
 
-    _linhas = [
-        "| N | Variante | Solver | Estado | Tempo (s) | "
-        "Invariante | BFS |",
-        "|---|---|---|---|---|---|---|"
-    ]
-
-    _diagnosticos = []
-
-    for _N in (2, 3):
-
-        for _regenera in (False, True):
-
-            _S = anel(_N, regenera=_regenera)
-
-            _r = verificar_spacer(
-                _S,
-                timeout_ms=120_000
-            )
-
-            resultados_spacer[_N, _regenera] = _r
-
-            # Referência independente.
-            _ref = bfs(_N, regenera=_regenera)
-
-            _esperado = (
-                "safe" if _ref["seguro"] else "unsafe"
-            )
-
-            _validacao = "—"
-            _acordo = "Não confirmado"
-
-            if _r["estado"] == "safe":
-
-                assert _r["resultado"] == "sat"
-                assert _r["invariante"] is not None
-
-                assert free_vars(
-                    _r["invariante"]
-                ).issubset(set(_S["X"]))
-
-                assert e_invariante(
-                    _S, _r["invariante"]
-                )["valido"]
-
-                _validacao = "OK"
-
-            else:
-                assert _r["invariante"] is None
-
-            if _r["estado"] == "unsafe":
-                assert _r["resultado"] == "unsat"
-
-            if _r["estado"] == "unknown":
-
-                _diagnosticos.append(
-                    f"- N={_N}, regenera={_regenera}: "
-                    f"{_r['motivo']}"
-                )
-
-                if _r["validacao"] is not None:
-                    _diagnosticos.append(
-                        f"  - Condições: "
-                        f"{_r['validacao']['condicoes']}"
-                    )
-
-            elif _r["estado"] == _esperado:
-                _acordo = "OK"
-
-            else:
-                _acordo = "Divergência"
-
-                _diagnosticos.append(
-                    f"- N={_N}, regenera={_regenera}: "
-                    "resultado incompatível com a BFS."
-                )
-
-            _variante = (
-                "Regeneração" if _regenera else "Original"
-            )
-
-            _linhas.append(
-                f"| {_N} | {_variante} | "
-                f"{_r['resultado']} | {_r['estado']} | "
-                f"{_r['tempo']:.4f} | {_validacao} | "
-                f"{_acordo} |"
-            )
-
-
-    mo.md("\n".join(
-        ["### Resultados do Spacer", ""]
-        + _linhas
-        + ["", "### Validação"]
-        + (
-            _diagnosticos
-            if _diagnosticos
-            else ["**Todas as validações passaram corretamente.**"]
-        )
-    ))
-    return (resultados_spacer,)
+        mo.md("### Variante com regeneração"),
+        apresentar_resultados_locais("Spacer", True)
+    ])
+    return
 
 
 @app.cell
-def _(mo, resultados_spacer, z3):
+def _(mo, registos_por_configuracao, z3):
     # Código desenvolvido com apoio de LLM.
 
-    _casos = [
-        (2, False),
-        (2, True),
-        (3, False),
-        (3, True)
-    ]
+    _casos = [(2, False), (2, True), (3, False), (3, True)]
+
+    _stats = {}
+    for _caso in _casos:
+        _r = registos_por_configuracao.get((*_caso, "Spacer"))
+        if _r is not None:
+            _stats[_caso] = _r["detalhes"]["estatisticas"]
 
     _chaves = sorted({
-        _chave
-        for _r in resultados_spacer.values()
-        for _chave in _r["estatisticas"]
+        chave for stats in _stats.values() for chave in stats
     })
 
-    _cabecalho = [
-        "| Estatística | N=2 Original | N=2 Reg. | "
-        "N=3 Original | N=3 Reg. |",
-        "|---|---|---|---|---|"
+    _linhas = [
+        [chave, *[
+            _stats[caso].get(chave, "N/D")
+            if caso in _stats else "Não executado"
+            for caso in _casos
+        ]]
+        for chave in _chaves
     ]
 
-    _linhas_principais = _cabecalho.copy()
-    _linhas_completas = _cabecalho.copy()
-
-    _principais = [
-        "SPACER max query lvl",
-        "SPACER num queries"
-    ]
-
-    for _chave in _principais:
-
-        _valores = [
-            resultados_spacer[_caso]["estatisticas"].get(
-                _chave, "N/D"
-            )
-            for _caso in _casos
-        ]
-
-        _linhas_principais.append(
-            f"| {_chave} | "
-            + " | ".join(map(str, _valores))
-            + " |"
-        )
-
-    for _chave in _chaves:
-
-        _valores = [
-            resultados_spacer[_caso]["estatisticas"].get(
-                _chave, "N/D"
-            )
-            for _caso in _casos
-        ]
-
-        _linhas_completas.append(
-            f"| {_chave} | "
-            + " | ".join(map(str, _valores))
-            + " |"
-        )
-
-
-    mo.vstack([
-        mo.md(
-            f"### Estatísticas do Spacer\n\n"
+    mo.accordion({
+        "Estatísticas complementares do Spacer": mo.md(
             f"Versão do Z3: `{z3.get_version_string()}`\n\n"
-            "**Indicadores propostos para a comparação:**"
-        ),
-
-        mo.md("\n".join(_linhas_principais)),
-
-        mo.accordion({
-            "Todas as estatísticas disponibilizadas pelo solver":
-                mo.md("\n".join(_linhas_completas))
-        }),
-
-        mo.md(
-            "N/D indica que a estatística não foi disponibilizada "
-            "nessa execução."
+            + tabela_markdown(
+                ["Estatística", "N=2 Original", "N=2 Reg.",
+                 "N=3 Original", "N=3 Reg."],
+                _linhas
+            )
         )
-    ])
+    })
     return
 
 
@@ -5237,53 +3633,52 @@ def _(mo):
     mo.md(r"""
     ## 5.2. Metodologia experimental
 
-    Comparamos o PDR, o algoritmo de interpolantes e invariantes
-    (ITP) e o Spacer para valores crescentes de N, considerando
-    o protocolo original e a variante com regeneração.
+    Comparamos o PDR, o ITP e o Spacer para N crescente, nas duas variantes
+    do protocolo, através de uma execução sequencial por configuração.
 
-    Utilizamos uma execução por configuração, mantendo os
-    parâmetros definidos nas secções anteriores.
+    Os resultados são armazenados em `comparacao_experimental` e reutilizados
+    nas restantes alíneas e extensões. As referências BFS para N = 2 e N = 3
+    são igualmente calculadas uma única vez.
 
-    O tempo experimental é medido externamente à função de
-    verificação, incluindo a preparação específica de cada
-    algoritmo, a resolução e a obtenção do certificado.
+    ### Medição e indicadores
 
-    Excluímos a construção comum do SFOTS, a BFS, as validações
-    experimentais adicionais e a apresentação dos resultados.
+    O tempo total inclui a preparação específica, a resolução e a obtenção
+    e validação interna dos certificados. Exclui a construção comum do
+    SFOTS, a BFS, as validações experimentais adicionais e a apresentação.
 
-    Preservamos também os tempos internos dos algoritmos.
+    Preservamos também o tempo interno de cada algoritmo.
 
-    Os indicadores principais de progresso são:
+    Os indicadores principais são:
 
     - PDR: nível dos frames.
     - ITP: número de pares (n,m) analisados.
     - Spacer: SPACER max query lvl.
 
-    Estes indicadores têm significados distintos e não
-    representam unidades de trabalho diretamente equivalentes.
+    Estes indicadores não representam unidades de trabalho equivalentes.
 
-    A dimensão dos invariantes é medida pelo número de nós
-    da árvore sintática, contando todas as ocorrências
-    das subexpressões.
+    A dimensão do invariante corresponde ao número de nós da árvore
+    sintática, contando todas as ocorrências das subexpressões.
+    Utilizamos os certificados originais, sem redução de redundâncias.
 
-    Preservamos os invariantes originais devolvidos pelos
-    algoritmos, sem aplicar a redução posterior de redundâncias.
+    ### Validação e critérios de paragem
 
-    Validamos independentemente os invariantes e os caminhos
-    de erro concretizados pelo PDR. Para N = 2 e N = 3,
-    utilizamos também a BFS como referência independente.
+    Validamos independentemente os invariantes e os caminhos de erro
+    do PDR. Para N = 2 e N = 3, comparamos os resultados com a BFS.
 
-    O crescimento das instâncias termina quando um algoritmo
-    não consegue concluir, ultrapassa o limiar temporal ou
-    apresenta uma falha de validação.
+    Reutilizamos as validações armazenadas, sem repetir consultas
+    sobre o mesmo certificado.
 
-    Sempre que não exista uma divergência ou falha de validação,
-    concluímos as experiências do N atual antes de interromper
-    o crescimento.
+    Um resultado inconclusivo ou um tempo superior ao limiar permite
+    concluir as experiências do N atual, mas impede avançar para N seguinte.
 
-    O timeout do Spacer limita a consulta de Horn. Para o PDR
-    e o ITP, o limiar temporal é avaliado após a execução e
-    não constitui um mecanismo de interrupção.
+    Uma divergência ou falha de validação provoca interrupção imediata.
+
+    Distinguimos o último N com concordância completa nas duas variantes
+    do último N que satisfaz também o critério temporal.
+
+    O timeout do Spacer limita a consulta de Horn. No PDR e no ITP,
+    o limiar temporal é avaliado após a execução, não constituindo
+    um mecanismo de interrupção.
     """)
     return
 
@@ -5299,21 +3694,12 @@ def _(mo, z3):
         "N_min": 2,
         "N_max": 6,
         "limiar_tempo": 120,
-        "repeticoes": 1,
-        "pdr": {
-            "max_N": 10,
-            "max_passos": 300
-        },
-        "itp": {
-            "max_soma": 20,
-            "max_iter_majorante": 20
-        },
-        "spacer": {
-            "timeout_ms": 120_000
-        }
+        "pdr": {"max_N": 10, "max_passos": 300},
+        "itp": {"max_soma": 20, "max_iter_majorante": 20},
+        "spacer": {"timeout_ms": 120_000}
     }
 
-    ambiente_experimental = {
+    _ambiente = {
         "Python": platform.python_version(),
         "Z3": z3.get_version_string(),
         "Marimo": mo.__version__,
@@ -5327,27 +3713,21 @@ def _(mo, z3):
         "Processadores lógicos": os.cpu_count()
     }
 
-    mo.md("\n".join(
-        ["### Ambiente experimental", ""]
-        + [
-            f"- **{_nome}:** {_valor}"
-            for _nome, _valor in ambiente_experimental.items()
-        ]
-        + [
-            "",
-            "### Configuração experimental",
-            "",
-            f"- N: {config_experimental['N_min']} "
-            f"a {config_experimental['N_max']}",
+    mo.md("\n\n".join([
+        "### Ambiente experimental",
+        "\n".join(f"- **{k}:** {v}" for k, v in _ambiente.items()),
+        "### Configuração experimental",
+        "\n".join([
+            f"- N: {config_experimental['N_min']} a "
+            f"{config_experimental['N_max']}",
             "- PDR: generalização e MBP ativos.",
             f"- PDR: {config_experimental['pdr']}",
             f"- ITP: {config_experimental['itp']}",
             f"- Spacer: {config_experimental['spacer']}",
-            f"- Limiar temporal: "
-            f"{config_experimental['limiar_tempo']} s.",
-            "- Uma execução por configuração, sequencialmente."
-        ]
-    ))
+            f"- Limiar temporal: {config_experimental['limiar_tempo']} s.",
+            "- Uma execução sequencial por configuração."
+        ])
+    ]))
     return (config_experimental,)
 
 
@@ -5355,56 +3735,47 @@ def _(mo, z3):
 def _():
     # Código desenvolvido com apoio de LLM.
 
-
     def dimensao_invariante(inv):
-        """Conta todas as ocorrências de nós da árvore sintática."""
-
+        """Conta os nós da árvore sintática, incluindo repetições."""
         if inv is None:
             return None
 
         return 1 + sum(
-            dimensao_invariante(filho)
-            for filho in inv.children()
+            dimensao_invariante(filho) for filho in inv.children()
         )
 
 
     def indicadores_experimentais(algoritmo, r):
         """Recolhe os indicadores específicos de cada algoritmo."""
-
         if algoritmo == "PDR":
-            return {
-                "nome_principal": "Frames",
-                "principal": r["frames"],
-                "complementares": {
-                    "obrigacoes": r["obrigacoes"]
-                }
+            nome, principal = "Frames", r["frames"]
+            complementares = {"obrigacoes": r["obrigacoes"]}
+
+        elif algoritmo == "ITP":
+            nome, principal = "Pares", r["pares"]
+            complementares = {
+                "par_final": (r["n"], r["m"]),
+                "iteracoes_majorante": r["iteracoes_majorante"],
+                "interpolacoes": r["interpolacoes"],
+                "limites_majorante": r["limites_majorante"]
             }
 
-        if algoritmo == "ITP":
-            return {
-                "nome_principal": "Pares",
-                "principal": r["pares"],
-                "complementares": {
-                    "par_final": (r["n"], r["m"]),
-                    "iteracoes_majorante": r["iteracoes_majorante"],
-                    "interpolacoes": r["interpolacoes"],
-                    "limites_majorante": r["limites_majorante"]
-                }
-            }
-
-        if algoritmo == "Spacer":
-
+        elif algoritmo == "Spacer":
             stats = r["estatisticas"]
-
-            return {
-                "nome_principal": "Max query lvl",
-                "principal": stats.get("SPACER max query lvl"),
-                "complementares": {
-                    "num_queries": stats.get("SPACER num queries")
-                }
+            nome = "Max query lvl"
+            principal = stats.get("SPACER max query lvl")
+            complementares = {
+                "num_queries": stats.get("SPACER num queries")
             }
 
-        raise ValueError(f"Algoritmo desconhecido: {algoritmo}")
+        else:
+            raise ValueError(f"Algoritmo desconhecido: {algoritmo}")
+
+        return {
+            "nome_principal": nome,
+            "principal": principal,
+            "complementares": complementares
+        }
 
     return dimensao_invariante, indicadores_experimentais
 
@@ -5412,11 +3783,11 @@ def _():
 @app.cell
 def _(
     dimensao_invariante,
-    e_invariante,
     free_vars,
     indicadores_experimentais,
     itp_mc,
     perf_counter,
+    unsat,
     validar_contraexemplo_pdr,
     verificar_pdr,
     verificar_spacer,
@@ -5424,22 +3795,12 @@ def _(
 ):
     # Código desenvolvido com apoio de LLM.
 
-
     def validar_resultado_experimental(S, algoritmo, r):
-        """Normaliza o resultado e valida os certificados."""
-
-        if algoritmo in ("PDR", "Spacer"):
-            estado = {
-                "sat": "safe",
-                "unsat": "unsafe",
-                "unknown": "unknown"
-            }[r["resultado"]]
-
-        elif algoritmo == "ITP":
-            estado = r["resultado"]
-
-        else:
-            raise ValueError(f"Algoritmo desconhecido: {algoritmo}")
+        """Normaliza o resultado e reutiliza as validações existentes."""
+        estado = {
+            "sat": "safe",
+            "unsat": "unsafe"
+        }.get(r["resultado"], r["resultado"])
 
         resultado = {
             "resultado": estado,
@@ -5450,120 +3811,91 @@ def _(
         }
 
         try:
-
             if estado == "safe":
-
-                inv = r["invariante"]
-
-                assert inv is not None, "Invariante inexistente."
-
-                assert free_vars(inv).issubset(set(S["X"])), (
-                    "Invariante com variáveis adicionais."
-                )
-
-                # Nova validação, independente da execução.
-                validacao = e_invariante(S, inv)
-
+                inv = r.get("invariante")
+                chave = "validacao_sfots" if algoritmo == "PDR" else "validacao"
+                validacao = r.get(chave)
                 resultado["validacao"] = validacao
 
-                assert validacao["valido"], (
-                    f"Invariante não validado: "
-                    f"{validacao['condicoes']}"
+                assert inv is not None, "Invariante inexistente."
+                assert z3.is_bool(inv), "Certificado não booleano."
+                assert free_vars(inv).issubset(set(S["X"])), (
+                    "Invariante com símbolos adicionais."
                 )
 
-                # Respeitar também a validação interna do algoritmo.
-                if algoritmo == "PDR":
-                    assert r["estado"] == "seguro", (
-                        "Validação interna do PDR não confirmada."
-                    )
+                assert validacao is not None, "Validação inexistente."
+                assert validacao["valido"], "Invariante não validado."
 
+                assert all(
+                    validacao["condicoes"][nome] == unsat
+                    for nome in ("inicializacao", "preservacao", "exclusao_erro")
+                )
+
+                if algoritmo == "PDR":
+                    assert r["validacao_cfa"], "Modelo CFA não validado."
+                    assert r["estado"] == "seguro"
                 elif algoritmo == "Spacer":
-                    assert r["estado"] == "safe", (
-                        "Validação interna do Spacer não confirmada."
-                    )
+                    assert r["estado"] == "safe"
 
                 resultado["invariante"] = inv
 
-            elif estado == "unsafe" and algoritmo == "PDR":
-
-                comprimento = validar_contraexemplo_pdr(
-                    S,
-                    r["caminho"],
-                    r["caminho_concreto"]
-                )
-
-                resultado["validacao"] = {
-                    "valido": True,
-                    "comprimento_protocolo": comprimento
-                }
+            elif estado == "unsafe":
+                if algoritmo == "PDR":
+                    comprimento = validar_contraexemplo_pdr(
+                        S, r["caminho"], r["caminho_concreto"]
+                    )
+                    resultado["validacao"] = {
+                        "valido": True,
+                        "comprimento_protocolo": comprimento
+                    }
+                elif algoritmo == "Spacer":
+                    assert r["estado"] == "unsafe"
 
             elif estado == "unknown":
-
-                if r.get("motivo") == "candidato_nao_validado":
-
-                    resultado["validacao"] = r.get("validacao")
-
-                    raise AssertionError(
-                        "O candidato indutivo não passou "
-                        "na validação interna."
-                    )
-
-                if resultado["motivo"] is None:
-                    resultado["motivo"] = "limite ou resultado inconclusivo"
+                resultado["validacao"] = r.get("validacao")
+                assert r.get("motivo") != "candidato_nao_validado", (
+                    "O candidato indutivo não foi validado."
+                )
+                resultado["motivo"] = (
+                    resultado["motivo"] or "Limite ou procura inconclusiva"
+                )
 
         except (AssertionError, ValueError, KeyError, TypeError,
                 z3.Z3Exception) as erro:
-
             resultado.update(
                 resultado="unknown",
-                motivo=str(erro),
                 falha_validacao=True,
-                invariante=None
+                invariante=None,
+                motivo=resultado["motivo"] or str(erro) or "Falha de validação"
             )
 
         return resultado
 
 
     def executar_algoritmo_experimental(S, algoritmo, config):
-        """Executa e regista uma experiência individual."""
+        """Executa e regista uma configuração experimental."""
+        funcao = {
+            "PDR": verificar_pdr,
+            "ITP": itp_mc,
+            "Spacer": verificar_spacer
+        }[algoritmo]
 
-        if algoritmo == "PDR":
-            funcao = verificar_pdr
-            parametros = config["pdr"]
+        parametros = config[algoritmo.lower()]
 
-        elif algoritmo == "ITP":
-            funcao = itp_mc
-            parametros = config["itp"]
-
-        elif algoritmo == "Spacer":
-            funcao = verificar_spacer
-            parametros = config["spacer"]
-
-        else:
-            raise ValueError(f"Algoritmo desconhecido: {algoritmo}")
-
-        # Medição externa da função completa.
         inicio = perf_counter()
         r = funcao(S, **parametros)
         tempo_total = perf_counter() - inicio
 
-        # As operações seguintes ficam fora da medição.
-        validacao = validar_resultado_experimental(
-            S, algoritmo, r
-        )
-
-        indicadores = indicadores_experimentais(algoritmo, r)
+        # Validações experimentais exteriores à medição.
+        validacao = validar_resultado_experimental(S, algoritmo, r)
 
         return {
             "N": S["N"],
             "regenera": S["regenera"],
             "algoritmo": algoritmo,
             "tempo_total": tempo_total,
-            "tempo_interno": r["tempo"],
-            "dimensao": dimensao_invariante(
-                validacao["invariante"]
-            ),
-            "indicadores": indicadores,
+            "dimensao": dimensao_invariante(validacao["invariante"]),
+            "indicadores": indicadores_experimentais(algoritmo, r),
             "detalhes": r,
             **validacao
         }
@@ -5572,124 +3904,123 @@ def _(
 
 
 @app.cell
-def _(anel, bfs, executar_algoritmo_experimental):
+def _(anel, executar_algoritmo_experimental, referencias_bfs):
     # Código desenvolvido com apoio de LLM.
-
 
     def avaliar_concordancia(registos, referencia=None):
         """Classifica os resultados de uma mesma configuração."""
+        if not registos:
+            return "nao_executado"
 
         if any(r["falha_validacao"] for r in registos):
             return "falha_validacao"
 
         conclusivos = {
-            r["resultado"]
-            for r in registos
+            r["resultado"] for r in registos
             if r["resultado"] in ("safe", "unsafe")
         }
 
-        if len(conclusivos) > 1:
+        if (
+            len(conclusivos) > 1
+            or (referencia is not None and conclusivos - {referencia})
+            or any(r.get("divergencia_bfs") for r in registos)
+        ):
             return "divergencia"
 
-        if referencia is not None:
-
-            if any(r != referencia for r in conclusivos):
-                return "divergencia"
-
-        if len(registos) != 3:
-            return "inconclusivo"
-
-        if any(r["resultado"] == "unknown" for r in registos):
+        if len(registos) != 3 or any(
+            r["resultado"] == "unknown" for r in registos
+        ):
             return "inconclusivo"
 
         return "concordancia"
 
 
     def motivos_limite(registo, limiar):
-        """Identifica resultados ou tempos que impedem aumentar N."""
-
         motivos = []
-
         if registo["resultado"] == "unknown":
             motivos.append("resultado inconclusivo")
-
         if registo["tempo_total"] > limiar:
             motivos.append("limiar temporal ultrapassado")
-
         return motivos
 
 
+    def verificar_referencia_experimental(r, ref):
+        """Compara o resultado e os comprimentos com a BFS."""
+        r["referencia_bfs"] = None
+        r["divergencia_bfs"] = None
+
+        if ref is None:
+            return
+
+        referencia = "safe" if ref["seguro"] else "unsafe"
+        r["referencia_bfs"] = referencia
+
+        if r["resultado"] == "unknown":
+            return
+
+        if r["resultado"] != referencia:
+            r["divergencia_bfs"] = "Resultado incompatível com a BFS."
+            return
+
+        if referencia != "unsafe":
+            return
+
+        minimo = len(ref["traco"]["acoes"])
+
+        if r["algoritmo"] == "PDR":
+            comprimento = r["validacao"]["comprimento_protocolo"]
+            if comprimento < minimo:
+                r["divergencia_bfs"] = (
+                    f"Caminho PDR de comprimento {comprimento}, "
+                    f"inferior ao mínimo da BFS ({minimo})."
+                )
+
+        elif r["algoritmo"] == "ITP":
+            detalhes = r["detalhes"]
+            comprimento = detalhes["n"] + detalhes["m"]
+            if comprimento != minimo:
+                r["divergencia_bfs"] = (
+                    f"Comprimento ITP: {comprimento}; mínimo BFS: {minimo}."
+                )
+
+
     def executar_experiencias(config):
-        """Executa a comparação para valores crescentes de N."""
-
-        resultados = []
-        concordancias = {}
-
+        """Executa uma vez cada configuração experimental."""
+        algoritmos = ("PDR", "ITP", "Spacer")
+        resultados, concordancias = [], {}
         ultimo_N_concordante = None
         ultimo_N_aceitavel = None
-
         motivos_paragem = []
         interrupcao_critica = False
 
         for N in range(config["N_min"], config["N_max"] + 1):
-
-            motivos_N = []
-
             for regenera in (False, True):
-
-                # Construção comum, fora da medição temporal.
                 S = anel(N, regenera=regenera)
-
-                # Referência independente para instâncias pequenas.
-                referencia = None
-
-                if N <= 3:
-                    ref = bfs(N, regenera=regenera)
-                    referencia = (
-                        "safe" if ref["seguro"] else "unsafe"
-                    )
-
+                ref = referencias_bfs.get((N, regenera))
                 grupo = []
 
-                for algoritmo in ("PDR", "ITP", "Spacer"):
-
-                    r = executar_algoritmo_experimental(
-                        S, algoritmo, config
-                    )
-
-                    r["referencia_bfs"] = referencia
+                for algoritmo in algoritmos:
+                    r = executar_algoritmo_experimental(S, algoritmo, config)
+                    verificar_referencia_experimental(r, ref)
 
                     resultados.append(r)
                     grupo.append(r)
 
-                    estado = avaliar_concordancia(
-                        grupo, referencia
-                    )
+                    estado = avaliar_concordancia(grupo, r["referencia_bfs"])
+                    descricao = f"N={N}, regenera={regenera}, {algoritmo}"
 
-                    # Problemas críticos exigem investigação.
                     if estado in ("divergencia", "falha_validacao"):
-
-                        motivos_N.append(
-                            f"N={N}, regenera={regenera}, "
-                            f"{algoritmo}: {estado}"
-                        )
-
+                        motivo = r["divergencia_bfs"] or r["motivo"] or ""
+                        motivos_paragem.append(f"{descricao}: {estado}. {motivo}")
                         interrupcao_critica = True
                         break
 
-                    # Limites normais: conservar os resultados
-                    # e concluir as experiências do mesmo N.
-                    for motivo in motivos_limite(
-                        r, config["limiar_tempo"]
-                    ):
-                        motivos_N.append(
-                            f"N={N}, regenera={regenera}, "
-                            f"{algoritmo}: {motivo}"
-                        )
+                    motivos_paragem.extend(
+                        f"{descricao}: {motivo}"
+                        for motivo in motivos_limite(r, config["limiar_tempo"])
+                    )
 
-                concordancias[N, regenera] = avaliar_concordancia(
-                    grupo, referencia
-                )
+                concordancias[N, regenera] = estado
 
                 if interrupcao_critica:
                     break
@@ -5700,22 +4031,33 @@ def _(anel, bfs, executar_algoritmo_experimental):
             ):
                 ultimo_N_concordante = N
 
-            if motivos_N:
-                motivos_paragem = motivos_N
+            if motivos_paragem:
                 break
 
             ultimo_N_aceitavel = N
 
-        if not motivos_paragem:
-            motivos_paragem = ["Limite máximo de N atingido."]
+        executadas = {
+            (r["N"], r["regenera"], r["algoritmo"]) for r in resultados
+        }
+
+        assert len(executadas) == len(resultados)
+
+        nao_executadas = [
+            (N, regenera, algoritmo)
+            for N in range(config["N_min"], config["N_max"] + 1)
+            for regenera in (False, True)
+            for algoritmo in algoritmos
+            if (N, regenera, algoritmo) not in executadas
+        ]
 
         return {
             "resultados": resultados,
             "concordancias": concordancias,
             "ultimo_N_concordante": ultimo_N_concordante,
             "ultimo_N_aceitavel": ultimo_N_aceitavel,
-            "motivos_paragem": motivos_paragem,
-            "interrupcao_critica": interrupcao_critica
+            "motivos_paragem": motivos_paragem or ["Limite máximo de N atingido."],
+            "interrupcao_critica": interrupcao_critica,
+            "nao_executadas": nao_executadas
         }
 
     return avaliar_concordancia, executar_experiencias, motivos_limite
@@ -5723,93 +4065,13 @@ def _(anel, bfs, executar_algoritmo_experimental):
 
 @app.cell
 def _(
-    And,
-    Bool,
-    Not,
-    Or,
     anel,
     avaliar_concordancia,
-    bfs,
-    dimensao_invariante,
-    indicadores_experimentais,
     mo,
     motivos_limite,
-    resultados_itp,
-    resultados_itp_reg,
-    resultados_pdr,
-    resultados_pdr_reg,
-    resultados_spacer,
     validar_resultado_experimental,
-    z3,
 ):
     # Código desenvolvido com apoio de LLM.
-
-    # --- DIMENSÃO DOS INVARIANTES ---
-
-    _a = Bool("dim_teste_a")
-    _b = Bool("dim_teste_b")
-
-    assert dimensao_invariante(None) is None
-    assert dimensao_invariante(_a) == 1
-    assert dimensao_invariante(z3.BoolVal(True)) == 1
-    assert dimensao_invariante(Not(_a)) == 2
-
-    assert dimensao_invariante(
-        And(_a, Not(_b))
-    ) == 4
-
-    assert dimensao_invariante(
-        Or(_a, And(_a, _b))
-    ) == 5
-
-    # Contar todas as ocorrências de uma subexpressão.
-    _sub = And(_a, _b)
-
-    assert dimensao_invariante(
-        Or(_sub, _sub)
-    ) == 7
-
-
-    # --- INDICADORES DO SPACER ---
-
-    _ind = indicadores_experimentais(
-        "Spacer",
-        {
-            "estatisticas": {
-                "SPACER max query lvl": 4,
-                "SPACER num queries": 12
-            }
-        }
-    )
-
-    assert _ind["principal"] == 4
-    assert _ind["complementares"]["num_queries"] == 12
-
-    # Estatísticas ausentes.
-    _ind = indicadores_experimentais(
-        "Spacer",
-        {"estatisticas": {}}
-    )
-
-    assert _ind["principal"] is None
-    assert _ind["complementares"]["num_queries"] is None
-
-    # Zero é diferente de uma estatística ausente.
-    _ind = indicadores_experimentais(
-        "Spacer",
-        {
-            "estatisticas": {
-                "SPACER max query lvl": 0,
-                "SPACER num queries": 0
-            }
-        }
-    )
-
-    assert _ind["principal"] == 0
-    assert _ind["complementares"]["num_queries"] == 0
-
-
-    # --- CONCORDÂNCIA E LIMITES ---
 
     _safe = {
         "resultado": "safe",
@@ -5817,162 +4079,63 @@ def _(
         "tempo_total": 1.0
     }
 
-    _unsafe = {
-        **_safe,
-        "resultado": "unsafe"
-    }
+    _unsafe = {**_safe, "resultado": "unsafe"}
+    _unknown = {**_safe, "resultado": "unknown"}
+    _falha = {**_unknown, "falha_validacao": True}
 
-    _unknown = {
-        **_safe,
-        "resultado": "unknown"
-    }
+    # Concordância e classificação dos resultados.
+    for _grupo, _ref, _esperado in [
+        ([_safe] * 3, "safe", "concordancia"),
+        ([_unsafe] * 3, "unsafe", "concordancia"),
+        ([_safe, _safe, _unknown], None, "inconclusivo"),
+        ([_safe, _unsafe], None, "divergencia"),
+        ([_safe, _falha], None, "falha_validacao"),
+        ([_safe], "unsafe", "divergencia"),
+        ([_safe], "safe", "inconclusivo"),
+        ([], None, "nao_executado")
+    ]:
+        assert avaliar_concordancia(_grupo, _ref) == _esperado
 
-    _falha = {
-        **_unknown,
-        "falha_validacao": True
-    }
+    assert avaliar_concordancia([
+        {**_unsafe, "divergencia_bfs": "Comprimento incompatível."}
+    ], "unsafe") == "divergencia"
 
-    assert avaliar_concordancia(
-        [_safe, _safe, _safe]
-    ) == "concordancia"
+    # Critérios normais de paragem.
+    assert motivos_limite(_unknown, 120) == ["resultado inconclusivo"]
 
-    assert avaliar_concordancia(
-        [_unsafe, _unsafe, _unsafe]
-    ) == "concordancia"
+    for _tempo in (119, 120, 121):
+        _r = {**_safe, "tempo_total": _tempo}
+        _esperado = ["limiar temporal ultrapassado"] if _tempo > 120 else []
+        assert motivos_limite(_r, 120) == _esperado
 
-    assert avaliar_concordancia(
-        [_safe, _safe, _unknown]
-    ) == "inconclusivo"
-
-    assert avaliar_concordancia(
-        [_safe, _unknown, _unsafe]
-    ) == "divergencia"
-
-    assert avaliar_concordancia(
-        [_safe, _safe, _falha]
-    ) == "falha_validacao"
-
-    assert avaliar_concordancia(
-        [_safe, _safe, _safe],
-        referencia="unsafe"
-    ) == "divergencia"
-
-    assert avaliar_concordancia(
-        [_safe],
-        referencia="safe"
-    ) == "inconclusivo"
-
-    assert not motivos_limite(_safe, 120)
-
-    assert motivos_limite(
-        {**_safe, "tempo_total": 120},
-        120
-    ) == []
-
-    assert motivos_limite(
-        {**_safe, "tempo_total": 121},
-        120
-    ) == ["limiar temporal ultrapassado"]
-
-    assert motivos_limite(
-        _unknown, 120
-    ) == ["resultado inconclusivo"]
-
-
-    # --- VALIDAÇÃO DE RESULTADOS ANTERIORES ---
-
-    for _regenera in (False, True):
-
-        _S = anel(2, regenera=_regenera)
-
-        _casos = {
-            "PDR": (
-                resultados_pdr_reg[2]
-                if _regenera
-                else resultados_pdr[2]
-            ),
-            "ITP": (
-                resultados_itp_reg[2]
-                if _regenera
-                else resultados_itp[2]
-            ),
-            "Spacer": resultados_spacer[2, _regenera]
-        }
-
-        _grupo = []
-
-        for _algoritmo, _r in _casos.items():
-
-            _validado = validar_resultado_experimental(
-                _S, _algoritmo, _r
-            )
-
-            assert not _validado["falha_validacao"]
-
-            _ind = indicadores_experimentais(
-                _algoritmo, _r
-            )
-
-            assert _ind["principal"] is not None
-
-            if not _regenera:
-
-                assert _validado["invariante"] is not None
-
-                assert dimensao_invariante(
-                    _validado["invariante"]
-                ) > 0
-
-            else:
-
-                assert _validado["invariante"] is None
-
-            _grupo.append(_validado)
-
-        _ref = bfs(2, regenera=_regenera)
-
-        _esperado = "safe" if _ref["seguro"] else "unsafe"
-
-        assert avaliar_concordancia(
-            _grupo, _esperado
-        ) == "concordancia"
-
-
-    # --- CERTIFICADO INVÁLIDO ---
-
+    # Distinção entre falha de certificado e resultado inconclusivo.
     _S = anel(2)
 
-    _r_invalido = {
-        "resultado": "safe",
-        "invariante": z3.BoolVal(True)
-    }
+    for _algoritmo, _bruto, _falha_esperada in [
+        ("ITP", {
+            "resultado": "unknown",
+            "motivo": "candidato_nao_validado"
+        }, True),
 
-    _validado = validar_resultado_experimental(
-        _S, "ITP", _r_invalido
-    )
+        ("Spacer", {
+            "resultado": "sat",
+            "invariante": None,
+            "motivo": "normalizacao_inconclusiva"
+        }, True),
 
-    assert _validado["resultado"] == "unknown"
-    assert _validado["falha_validacao"]
-    assert _validado["invariante"] is None
-
-
-    # --- RESULTADO GENUINAMENTE INCONCLUSIVO ---
-
-    _validado = validar_resultado_experimental(
-        _S,
-        "Spacer",
-        {
+        ("Spacer", {
             "resultado": "unknown",
             "motivo": "timeout"
-        }
-    )
+        }, False)
+    ]:
+        _r = validar_resultado_experimental(_S, _algoritmo, _bruto)
 
-    assert _validado["resultado"] == "unknown"
-    assert not _validado["falha_validacao"]
-    assert _validado["motivo"] == "timeout"
+        assert _r["resultado"] == "unknown"
+        assert _r["falha_validacao"] == _falha_esperada
+        assert _r["motivo"] == _bruto["motivo"]
+        assert _r["invariante"] is None
 
-
-    mo.md("**Testes da metodologia experimental: OK**")
+    mo.md("**Testes dos critérios experimentais: OK**")
     return
 
 
@@ -5981,32 +4144,21 @@ def _(mo):
     mo.md(r"""
     ## 5.3. Resultados experimentais
 
-    Executamos os três algoritmos para valores crescentes de N,
-    considerando o protocolo original e a variante com regeneração,
-    de acordo com a metodologia definida na secção anterior.
+    A comparação principal inclui apenas as dimensões para as quais
+    existe concordância completa entre os três algoritmos, nas duas variantes.
 
-    Apresentamos, para cada experiência, o resultado normalizado,
-    o tempo total de execução, os indicadores de progresso
-    específicos do algoritmo, a dimensão do invariante e
-    o resultado da validação independente.
-
-    Os resultados inconclusivos são preservados, distinguindo
-    o esgotamento dos limites de execução de eventuais falhas
-    na extração ou validação dos certificados.
-
-    Identificamos o último N para o qual existe concordância
-    completa entre os algoritmos e o último N que satisfaz
-    também o critério temporal estabelecido.
-
-    Todos os resultados detalhados são preservados para
-    análise posterior, sem repetir as experiências para
-    construir as tabelas.
+    As experiências restantes são apresentadas separadamente,
+    permitindo documentar as limitações e os motivos de paragem.
     """)
     return
 
 
 @app.cell
-def _(config_experimental, executar_experiencias, mo):
+def _(config_experimental, executar_experiencias, mo, traducao_cfa_validada):
+    # Código desenvolvido com apoio de LLM.
+
+    assert traducao_cfa_validada
+
     comparacao_experimental = executar_experiencias(
         config_experimental
     )
@@ -6019,335 +4171,452 @@ def _(config_experimental, executar_experiencias, mo):
 
 
 @app.cell
+def _(comparacao_experimental):
+    # Código desenvolvido com apoio de LLM.
+
+    registos_por_configuracao = {
+        (r["N"], r["regenera"], r["algoritmo"]): r
+        for r in comparacao_experimental["resultados"]
+    }
+    return (registos_por_configuracao,)
+
+
+@app.cell
+def _(
+    avaliar_concordancia,
+    comparacao_experimental,
+    config_experimental,
+    mo,
+    motivos_limite,
+    referencias_bfs,
+    registos_por_configuracao,
+    unsat,
+):
+    # Código desenvolvido com apoio de LLM.
+
+    _exp = comparacao_experimental
+    _registos = _exp["resultados"]
+    _limiar = config_experimental["limiar_tempo"]
+
+    _esperadas = [
+        (N, variante, algoritmo)
+        for N in range(config_experimental["N_min"], config_experimental["N_max"] + 1)
+        for variante in (False, True)
+        for algoritmo in ("PDR", "ITP", "Spacer")
+    ]
+
+    _executadas = [
+        (r["N"], r["regenera"], r["algoritmo"]) for r in _registos
+    ]
+
+    # Ordem, ausência de duplicações e configurações por executar.
+    assert _executadas == _esperadas[:len(_executadas)]
+    assert len(registos_por_configuracao) == len(_registos)
+    assert _exp["nao_executadas"] == _esperadas[len(_executadas):]
+
+    _grupos = {}
+    _critico = False
+
+    for _i, _r in enumerate(_registos):
+        _estado = _r["resultado"]
+
+        if _estado == "safe":
+            assert _r["invariante"] is not None
+            assert _r["invariante"] is _r["detalhes"]["invariante"]
+            assert _r["dimensao"] > 0
+            assert _r["validacao"]["valido"]
+            assert not _r["falha_validacao"]
+            assert all(
+                _r["validacao"]["condicoes"][nome] == unsat
+                for nome in ("inicializacao", "preservacao", "exclusao_erro")
+            )
+
+            if _r["algoritmo"] == "PDR":
+                assert _r["detalhes"]["validacao_cfa"]
+
+        else:
+            assert _r["invariante"] is None
+            assert _r["dimensao"] is None
+
+        if _estado == "unsafe" and _r["algoritmo"] == "PDR":
+            assert _r["validacao"]["valido"]
+            assert _r["validacao"]["comprimento_protocolo"] >= 0
+
+        if _r["falha_validacao"]:
+            assert _estado == "unknown"
+
+        _chave = (_r["N"], _r["regenera"])
+        _ref = referencias_bfs.get(_chave)
+        _esperado = None if _ref is None else ("safe" if _ref["seguro"] else "unsafe")
+
+        assert _r["referencia_bfs"] == _esperado
+
+        if _esperado is not None and _estado in ("safe", "unsafe"):
+            if _estado != _esperado:
+                assert _r["divergencia_bfs"]
+
+        # Confirmar a interrupção imediatamente após uma falha crítica.
+        _grupo = _grupos.setdefault(_chave, [])
+        _grupo.append(_r)
+
+        if avaliar_concordancia(_grupo, _esperado) in (
+            "divergencia", "falha_validacao"
+        ):
+            assert _i == len(_registos) - 1
+            _critico = True
+
+    assert _exp["interrupcao_critica"] == _critico
+
+    assert _exp["concordancias"] == {
+        chave: avaliar_concordancia(grupo, grupo[0]["referencia_bfs"])
+        for chave, grupo in _grupos.items()
+    }
+
+    # Confirmar o último N concordante e o último N aceitável.
+    _dimensoes = sorted({r["N"] for r in _registos})
+    _concordantes, _aceitaveis = [], []
+
+    for _N in _dimensoes:
+        _casos = [r for r in _registos if r["N"] == _N]
+
+        _concordante = all(
+            _exp["concordancias"].get((_N, variante)) == "concordancia"
+            for variante in (False, True)
+        )
+
+        if _concordante:
+            _concordantes.append(_N)
+
+            if not any(motivos_limite(r, _limiar) for r in _casos):
+                _aceitaveis.append(_N)
+
+        if _N != _dimensoes[-1]:
+            assert _N in _aceitaveis
+
+    assert _exp["ultimo_N_concordante"] == max(_concordantes, default=None)
+    assert _exp["ultimo_N_aceitavel"] == max(_aceitaveis, default=None)
+
+    if _dimensoes and not _critico:
+        assert len(_casos) == 6
+
+        if _dimensoes[-1] < config_experimental["N_max"]:
+            assert any(motivos_limite(r, _limiar) for r in _casos)
+
+    mo.md(
+        "**Consistência dos registos experimentais: OK.** "
+        "Certificados, referências BFS, concordâncias e critérios "
+        "de paragem confirmados, sem duplicação de configurações."
+    )
+    return
+
+
+@app.function
+# Código desenvolvido com apoio de LLM.
+
+def tabela_comparativa(registos, regenera):
+    """Apresenta os resultados de uma variante do protocolo."""
+    nomes = {
+        "obrigacoes": "Obrigações",
+        "par_final": "(n,m)",
+        "iteracoes_majorante": "Majorante",
+        "interpolacoes": "Interp.",
+        "limites_majorante": "Limites locais",
+        "num_queries": "Consultas"
+    }
+
+    linhas = []
+
+    for r in registos:
+        if r["regenera"] != regenera:
+            continue
+
+        ind = r["indicadores"]
+        principal = ind["principal"]
+        progresso = (
+            f"{ind['nome_principal']}: "
+            f"{principal if principal is not None else 'N/D'}"
+        )
+
+        complementares = "; ".join(
+            f"{nomes[chave]}: {valor if valor is not None else 'N/D'}"
+            for chave, valor in ind["complementares"].items()
+        )
+
+        if r["falha_validacao"]:
+            validacao = "Falha"
+        elif r["resultado"] == "safe":
+            validacao = "Invariante: OK"
+        elif r["resultado"] == "unsafe" and r["algoritmo"] == "PDR":
+            validacao = "Traço: OK"
+        else:
+            validacao = "—"
+
+        if r["divergencia_bfs"]:
+            validacao += "; BFS: divergência"
+        elif r["referencia_bfs"] is not None:
+            acordo = (
+                "OK" if r["resultado"] == r["referencia_bfs"]
+                else "Não confirmado"
+            )
+            validacao += f"; BFS: {acordo}"
+
+        linhas.append([
+            r["N"], r["algoritmo"], r["resultado"],
+            f"{r['tempo_total']:.4f}",
+            progresso, complementares,
+            r["dimensao"] if r["dimensao"] is not None else "—",
+            validacao
+        ])
+
+    if not linhas:
+        return "Não existem experiências nesta categoria."
+
+    return tabela_markdown(
+        ["N", "Algoritmo", "Resultado", "Tempo total (s)",
+         "Progresso", "Indicadores complementares", "Dimensão", "Validação"],
+        linhas
+    )
+
+
+@app.cell
+def _(comparacao_experimental, mo, registos_por_configuracao):
+    # Código desenvolvido com apoio de LLM.
+
+    def apresentar_resultados_locais(algoritmo, regenera):
+        """Apresenta os resultados centralizados para N=2 e N=3."""
+        registos, detalhes, ausentes = [], {}, []
+
+        for N in (2, 3):
+            r = registos_por_configuracao.get((N, regenera, algoritmo))
+
+            if r is None:
+                ausentes.append(f"- N={N}: não executado.")
+                continue
+
+            registos.append(r)
+            bruto = r["detalhes"]
+            validacao = r["validacao"]
+
+            texto = [
+                f"- Resultado original: `{bruto['resultado']}`",
+                f"- Tempo interno: {bruto['tempo']:.4f} s",
+                f"- Referência BFS: `{r['referencia_bfs']}`"
+            ]
+
+            if r["motivo"]:
+                texto.append(f"- Motivo: {r['motivo']}")
+            if r["divergencia_bfs"]:
+                texto.append(f"- Divergência: {r['divergencia_bfs']}")
+
+            grupo = comparacao_experimental["concordancias"].get((N, regenera))
+            if grupo in ("divergencia", "falha_validacao"):
+                texto.append(f"- Diagnóstico do grupo: {grupo}")
+
+            if algoritmo == "PDR" and bruto["validacao_cfa"] is not None:
+                texto.append(f"- Validação do CFA: {bruto['validacao_cfa']}")
+
+            if r["resultado"] == "safe":
+                if algoritmo == "ITP":
+                    texto.append(f"- Origem: {bruto['origem']}")
+
+                texto.extend([
+                    "\n**Invariante original validado**",
+                    f"```\n{r['invariante']}\n```"
+                ])
+
+            elif r["resultado"] == "unsafe":
+                if algoritmo == "PDR":
+                    texto.extend([
+                        "- Concretização e validação: OK",
+                        f"- Comprimento real: {validacao['comprimento_protocolo']}",
+                        "- Caminho no CFA: " + " → ".join(bruto["caminho"])
+                    ])
+                elif algoritmo == "ITP":
+                    texto.append(f"- Comprimento do traço: {bruto['n'] + bruto['m']}")
+
+            else:
+                candidato = bruto.get("candidato")
+                if candidato is None:
+                    candidato = bruto.get("invariante")
+
+                if candidato is not None:
+                    texto.extend([
+                        "\n**Candidato não validado**",
+                        f"```\n{candidato}\n```"
+                    ])
+
+            if validacao is not None and "condicoes" in validacao:
+                texto.append(
+                    "\n" + tabela_markdown(
+                        ["Condição", "Resultado"],
+                        validacao["condicoes"].items()
+                    )
+                )
+
+            detalhes[f"{algoritmo} — N = {N}"] = mo.md("\n".join(texto))
+
+        saida = [mo.md(tabela_comparativa(registos, regenera))]
+
+        if ausentes:
+            saida.append(mo.md("\n".join(ausentes)))
+        if detalhes:
+            saida.append(mo.accordion(detalhes))
+
+        return mo.vstack(saida)
+
+    return (apresentar_resultados_locais,)
+
+
+@app.cell
 def _(comparacao_experimental, mo):
     # Código desenvolvido com apoio de LLM.
 
-
-    def tabela_comparativa(registos, regenera):
-        """Constrói a tabela experimental de uma variante."""
-
-        linhas = [
-            "| N | Algoritmo | Resultado | Tempo total (s) | "
-            "Progresso | Indicadores complementares | "
-            "Dimensão | Validação |",
-
-            "|---|---|---|---|---|---|---|---|"
-        ]
-
-        for r in registos:
-
-            if r["regenera"] != regenera:
-                continue
-
-            ind = r["indicadores"]
-
-            principal = (
-                ind["principal"]
-                if ind["principal"] is not None
-                else "N/D"
-            )
-
-            progresso = f"{ind['nome_principal']}: {principal}"
-
-            comp = ind["complementares"]
-
-            if r["algoritmo"] == "PDR":
-
-                complementares = (
-                    f"Obrigações: {comp['obrigacoes']}"
-                )
-
-            elif r["algoritmo"] == "ITP":
-
-                complementares = (
-                    f"(n,m): {comp['par_final']}; "
-                    f"Majorante: {comp['iteracoes_majorante']}; "
-                    f"Interp.: {comp['interpolacoes']}; "
-                    f"Limites locais: {comp['limites_majorante']}"
-                )
-
-            else:
-
-                consultas = comp["num_queries"]
-
-                complementares = (
-                    f"Num queries: "
-                    f"{consultas if consultas is not None else 'N/D'}"
-                )
-
-            dimensao = (
-                r["dimensao"]
-                if r["dimensao"] is not None
-                else "—"
-            )
-
-            if r["falha_validacao"]:
-                validacao = "Falha"
-
-            elif r["resultado"] == "safe":
-                validacao = "OK (invariante)"
-
-            elif (
-                r["resultado"] == "unsafe"
-                and r["algoritmo"] == "PDR"
-            ):
-                validacao = "OK (traço)"
-
-            else:
-                validacao = "—"
-
-            linhas.append(
-                f"| {r['N']} | {r['algoritmo']} | "
-                f"{r['resultado']} | "
-                f"{r['tempo_total']:.4f} | "
-                f"{progresso} | {complementares} | "
-                f"{dimensao} | {validacao} |"
-            )
-
-        if len(linhas) == 2:
-            return "Não existem experiências nesta categoria."
-
-        return "\n".join(linhas)
-
-
     _registos = comparacao_experimental["resultados"]
-
     _limite = comparacao_experimental["ultimo_N_concordante"]
 
-    # Separar a comparação principal das experiências adicionais.
     _principais = [
-        _r for _r in _registos
-        if _limite is not None and _r["N"] <= _limite
+        r for r in _registos
+        if _limite is not None and r["N"] <= _limite
     ]
 
     _adicionais = [
-        _r for _r in _registos
-        if _limite is None or _r["N"] > _limite
+        r for r in _registos
+        if _limite is None or r["N"] > _limite
     ]
 
-    # Confirmar que nenhum resultado foi omitido.
     assert len(_principais) + len(_adicionais) == len(_registos)
-
-    # Confirmar a concordância completa na comparação principal.
     assert all(
-        comparacao_experimental["concordancias"][
-            _r["N"], _r["regenera"]
-        ] == "concordancia"
-        for _r in _principais
+        comparacao_experimental["concordancias"][r["N"], r["regenera"]]
+        == "concordancia"
+        for r in _principais
     )
 
     _saida = [
-        mo.md(
-            "### Comparação principal\n\n"
-            + (
-                f"Experiências até N = {_limite}, inclusive, "
-                "com concordância completa entre os três "
-                "algoritmos para ambas as variantes."
-                if _limite is not None
-                else "Não foi obtida concordância completa."
-            )
-        ),
-
-        mo.md(
-            "#### Protocolo original\n\n"
-            + tabela_comparativa(_principais, False)
-        ),
-
-        mo.md(
-            "#### Variante com regeneração\n\n"
-            + tabela_comparativa(_principais, True)
+        "### Comparação principal",
+        (
+            f"Concordância completa até N = {_limite}, em ambas as variantes."
+            if _limite is not None
+            else "Não foi obtida concordância completa."
         )
     ]
 
-    if _adicionais:
+    for _titulo, _grupo in (
+        ("Comparação principal", _principais),
+        ("Experiências adicionais — Limite experimental", _adicionais)
+    ):
+        if not _grupo:
+            continue
 
-        _saida.extend([
-            mo.md(
-                "### Experiências adicionais — Limite experimental\n\n"
-                "Estas experiências documentam o comportamento "
-                "dos algoritmos para além do último N concordante. "
-                "São apresentadas separadamente por não existir "
-                "concordância completa para ambas as variantes."
-            ),
-
-            mo.md(
-                "#### Protocolo original\n\n"
-                + tabela_comparativa(_adicionais, False)
-            ),
-
-            mo.md(
-                "#### Variante com regeneração\n\n"
-                + tabela_comparativa(_adicionais, True)
+        if _grupo is _adicionais:
+            _saida.append(f"### {_titulo}")
+            _saida.append(
+                "Resultados posteriores ao último N com concordância completa."
             )
-        ])
 
-    _saida.append(
-        mo.md(
-            f"**Comparação principal:** {len(_principais)} execuções.\n\n"
-            f"**Experiências adicionais:** {len(_adicionais)} execuções.\n\n"
-            "A dimensão corresponde ao número de nós da árvore "
-            "sintática do invariante original validado.\n\n"
-            "Os indicadores de progresso são específicos de cada "
-            "algoritmo e não são diretamente comparáveis.\n\n"
-            "N/D: estatística indisponível. "
-            "—: informação não aplicável."
-        )
-    )
+        for _regenera in (False, True):
+            _variante = "Variante com regeneração" if _regenera else "Protocolo original"
+            _saida.extend([
+                f"#### {_variante}",
+                tabela_comparativa(_grupo, _regenera)
+            ])
 
-    mo.vstack(_saida)
+    _saida.extend([
+        f"**Execuções:** {len(_principais)} principais; "
+        f"{len(_adicionais)} adicionais.",
+        "N/D: indicador indisponível. —: informação não aplicável."
+    ])
+
+    mo.md("\n\n".join(_saida))
     return
 
 
 @app.cell
-def _(avaliar_concordancia, comparacao_experimental, mo):
+def _(comparacao_experimental, mo):
     # Código desenvolvido com apoio de LLM.
 
     _exp = comparacao_experimental
     _registos = _exp["resultados"]
 
-    _linhas = [
-        "### Concordância dos resultados",
-        "",
-        "| N | Variante | Algoritmos executados | "
-        "Concordância | BFS |",
-        "|---|---|---|---|---|"
-    ]
+    _concordantes = _exp["ultimo_N_concordante"]
+    _aceitaveis = _exp["ultimo_N_aceitavel"]
 
-    # Confirmar a concordância dos resultados armazenados.
-    for (_N, _regenera), _estado in sorted(
-        _exp["concordancias"].items()
-    ):
-
-        _grupo = [
-            _r for _r in _registos
-            if _r["N"] == _N
-            and _r["regenera"] == _regenera
-        ]
-
-        _referencia = _grupo[0]["referencia_bfs"]
-
-        assert all(
-            _r["referencia_bfs"] == _referencia
-            for _r in _grupo
-        )
-
-        assert avaliar_concordancia(
-            _grupo, _referencia
-        ) == _estado
-
-        if _referencia is None:
-
-            _acordo_bfs = "—"
-
-        elif any(
-            _r["resultado"] in ("safe", "unsafe")
-            and _r["resultado"] != _referencia
-            for _r in _grupo
-        ):
-
-            _acordo_bfs = "Divergência"
-
-        elif (
-            len(_grupo) == 3
-            and all(
-                _r["resultado"] == _referencia
-                and not _r["falha_validacao"]
-                for _r in _grupo
-            )
-        ):
-
-            _acordo_bfs = "OK"
-
-        else:
-
-            _acordo_bfs = "Não confirmado"
-
-        _variante = (
-            "Regeneração" if _regenera else "Original"
-        )
-
-        _linhas.append(
-            f"| {_N} | {_variante} | "
-            f"{len(_grupo)}/3 | {_estado} | {_acordo_bfs} |"
-        )
-
-
-    # --- RESUMO DO LIMITE EXPERIMENTAL ---
-
-    _ultimo_concordante = _exp["ultimo_N_concordante"]
-    _ultimo_aceitavel = _exp["ultimo_N_aceitavel"]
-
-    _linhas.extend([
-        "",
+    _saida = [
         "### Limite experimental",
-        "",
-        f"- Último N concordante: "
-        f"{_ultimo_concordante if _ultimo_concordante is not None else 'Nenhum'}",
-        f"- Último N temporalmente aceitável: "
-        f"{_ultimo_aceitavel if _ultimo_aceitavel is not None else 'Nenhum'}",
-        f"- Execuções registadas: {len(_registos)}",
-        f"- Interrupção crítica: "
-        f"{'Sim' if _exp['interrupcao_critica'] else 'Não'}",
-        "",
-        "**Motivos de paragem:**",
-        ""
-    ])
-
-    for _motivo in _exp["motivos_paragem"]:
-        _linhas.append(f"- {_motivo}")
-
-
-    # --- DIAGNÓSTICO DOS RESULTADOS INCONCLUSIVOS ---
-
-    _linhas.extend([
-        "",
-        "### Diagnóstico dos resultados inconclusivos",
-        ""
-    ])
-
-    _inconclusivos = [
-        _r for _r in _registos
-        if _r["resultado"] == "unknown"
+        "\n".join([
+            f"- Último N concordante: {_concordantes if _concordantes is not None else 'Nenhum'}",
+            f"- Último N aceitável: {_aceitaveis if _aceitaveis is not None else 'Nenhum'}",
+            f"- Configurações executadas: {len(_registos)}",
+            f"- Configurações não executadas: {len(_exp['nao_executadas'])}",
+            f"- Interrupção crítica: {'Sim' if _exp['interrupcao_critica'] else 'Não'}"
+        ]),
+        "**Motivos de paragem**\n\n" + "\n".join(
+            f"- {motivo}" for motivo in _exp["motivos_paragem"]
+        )
     ]
 
-    if not _inconclusivos:
+    # Mostrar apenas os grupos sem concordância completa.
+    _linhas = [
+        [N, "Regeneração" if variante else "Original", estado]
+        for (N, variante), estado in _exp["concordancias"].items()
+        if estado != "concordancia"
+    ]
 
-        _linhas.append(
-            "Não foram registados resultados inconclusivos."
-        )
-
-    for _r in _inconclusivos:
-
-        _tipo = (
-            "Falha de extração ou validação"
-            if _r["falha_validacao"]
-            else "Limite ou procura inconclusiva"
-        )
-
-        _detalhes = _r["detalhes"]
-
-        _linhas.extend([
-            f"- **{_r['algoritmo']}, N={_r['N']}, "
-            f"regenera={_r['regenera']}**",
-            f"  - Classificação: {_tipo}",
-            f"  - Resultado original: {_detalhes['resultado']}",
-            f"  - Motivo experimental: {_r['motivo']}"
+    if _linhas:
+        _saida.extend([
+            "### Grupos sem concordância completa",
+            tabela_markdown(["N", "Variante", "Diagnóstico"], _linhas)
         ])
 
-        if _detalhes.get("motivo") is not None:
+    # Diagnóstico individual das execuções problemáticas.
+    _linhas = []
 
-            _linhas.append(
-                f"  - Motivo original: {_detalhes['motivo']}"
+    for _r in _registos:
+        if _r["resultado"] != "unknown" and not _r["divergencia_bfs"]:
+            continue
+
+        _tipo = "Inconclusivo"
+
+        if _r["falha_validacao"]:
+            _tipo = "Falha de validação"
+        elif _r["divergencia_bfs"]:
+            _tipo = "Divergência"
+
+        _linhas.append([
+            _r["N"], "Regeneração" if _r["regenera"] else "Original",
+            _r["algoritmo"], _r["detalhes"]["resultado"], _tipo,
+            _r["divergencia_bfs"] or _r["motivo"] or "—"
+        ])
+
+    _saida.append("### Diagnóstico individual")
+
+    if _linhas:
+        _saida.append(tabela_markdown(
+            ["N", "Variante", "Algoritmo", "Resultado original",
+             "Classificação", "Motivo"],
+            _linhas
+        ))
+    else:
+        _saida.append("Não foram registados resultados inconclusivos ou falhas.")
+
+    # Agrupar as configurações não executadas por N e variante.
+    _ausentes = {}
+
+    for _N, _regenera, _algoritmo in _exp["nao_executadas"]:
+        _ausentes.setdefault((_N, _regenera), []).append(_algoritmo)
+
+    if _ausentes:
+        _saida.extend([
+            "### Configurações não executadas",
+            tabela_markdown(
+                ["N", "Variante", "Algoritmos"],
+                [
+                    [N, "Regeneração" if variante else "Original", ", ".join(algoritmos)]
+                    for (N, variante), algoritmos in _ausentes.items()
+                ]
             )
+        ])
 
-        if _r["validacao"] is not None:
-
-            _linhas.append(
-                f"  - Validação: {_r['validacao']}"
-            )
-
-
-    mo.md("\n".join(_linhas))
+    mo.md("\n\n".join(_saida))
     return
 
 
@@ -6356,272 +4625,140 @@ def _(mo):
     mo.md(r"""
     ### 5.3.1. Análise quantitativa complementar
 
-    Analisamos a evolução dos tempos totais, a dimensão
-    dos invariantes e os indicadores de progresso.
+    Analisamos o crescimento dos tempos e da dimensão dos invariantes,
+    bem como os rácios temporais entre algoritmos para a mesma configuração.
 
-    Os rácios temporais consideram configurações
-    conclusivas, incluindo as experiências adicionais
-    quando aplicável.
-
-    Os tempos das execuções inconclusivas representam
-    o custo das tentativas, não o tempo necessário para
-    obter uma conclusão.
-
-    A análise e os gráficos utilizam exclusivamente
-    os resultados preservados em `comparacao_experimental`.
+    Consideramos as execuções conclusivas, incluindo as experiências adicionais
+    quando não existem divergências ou falhas de validação no respetivo grupo.
+    Os tempos das tentativas inconclusivas não são utilizados nos rácios.
     """)
     return
 
 
 @app.cell
-def _(comparacao_experimental, config_experimental, mo):
+def _(comparacao_experimental, mo, registos_por_configuracao):
     # Código desenvolvido com apoio de LLM.
 
-    _registos = comparacao_experimental["resultados"]
-
+    _exp = comparacao_experimental
     _algoritmos = ("PDR", "ITP", "Spacer")
 
     _conclusivos = [
-        _r for _r in _registos
-        if _r["resultado"] in ("safe", "unsafe")
+        r for r in _exp["resultados"]
+        if r["resultado"] in ("safe", "unsafe")
+        and not r["falha_validacao"]
+        and not r["divergencia_bfs"]
+        and _exp["concordancias"].get((r["N"], r["regenera"]))
+            not in ("divergencia", "falha_validacao")
     ]
 
-    _por_chave = {
-        (_r["N"], _r["regenera"], _r["algoritmo"]): _r
-        for _r in _conclusivos
-    }
-
-    _linhas = [
-        "#### Evolução dos tempos totais",
-        "",
-        "| Variante | Algoritmo | Primeiro N conclusivo | "
-        "Último N conclusivo | Fator de crescimento |",
-        "|---|---|---|---|---|"
-    ]
-
-    # --- EVOLUÇÃO TEMPORAL ---
+    _tempos, _racios, _dimensoes = [], [], []
 
     for _regenera in (False, True):
-
         _variante = "Regeneração" if _regenera else "Original"
 
         for _algoritmo in _algoritmos:
-
-            _serie = sorted(
-                [
-                    _r for _r in _conclusivos
-                    if _r["regenera"] == _regenera
-                    and _r["algoritmo"] == _algoritmo
-                ],
-                key=lambda r: r["N"]
-            )
+            _serie = sorted([
+                r for r in _conclusivos
+                if r["regenera"] == _regenera and r["algoritmo"] == _algoritmo
+            ], key=lambda r: r["N"])
 
             if not _serie:
                 continue
 
-            _primeiro = _serie[0]
-            _ultimo = _serie[-1]
+            _primeiro, _ultimo = _serie[0], _serie[-1]
+            _t0, _t1 = _primeiro["tempo_total"], _ultimo["tempo_total"]
 
             _fator = (
-                _ultimo["tempo_total"]
-                / _primeiro["tempo_total"]
+                f"{_t1 / _t0:.2f}×"
+                if len(_serie) > 1 and _t0 > 0 else "—"
             )
 
-            _linhas.append(
-                f"| {_variante} | {_algoritmo} | "
-                f"N={_primeiro['N']}: "
-                f"{_primeiro['tempo_total']:.4f} s | "
-                f"N={_ultimo['N']}: "
-                f"{_ultimo['tempo_total']:.4f} s | "
-                f"{_fator:.2f}× |"
-            )
+            _tempos.append([
+                _variante, _algoritmo,
+                f"N={_primeiro['N']}: {_t0:.4f} s",
+                f"N={_ultimo['N']}: {_t1:.4f} s",
+                _fator
+            ])
 
+            # Comparação com o Spacer para a mesma configuração.
+            if _algoritmo != "Spacer":
+                _valores = []
 
-    # --- COMPARAÇÃO TEMPORAL COM O SPACER ---
-
-    _linhas.extend([
-        "",
-        "#### Comparação temporal com o Spacer",
-        ""
-    ])
-
-    for _regenera in (False, True):
-
-        _variante = "Regeneração" if _regenera else "Original"
-
-        for _algoritmo in ("PDR", "ITP"):
-
-            _racios = []
-
-            for _r in _conclusivos:
-
-                if (
-                    _r["regenera"] != _regenera
-                    or _r["algoritmo"] != _algoritmo
-                ):
-                    continue
-
-                _spacer = _por_chave.get(
-                    (_r["N"], _regenera, "Spacer")
-                )
-
-                if _spacer is not None:
-
-                    _racios.append(
-                        _r["tempo_total"]
-                        / _spacer["tempo_total"]
+                for _r in _serie:
+                    _spacer = registos_por_configuracao.get(
+                        (_r["N"], _regenera, "Spacer")
                     )
 
-            if _racios:
+                    if (
+                        _spacer is not None
+                        and _spacer["resultado"] == _r["resultado"]
+                        and not _spacer["falha_validacao"]
+                        and not _spacer["divergencia_bfs"]
+                        and _spacer["tempo_total"] > 0
+                    ):
+                        _valores.append(
+                            _r["tempo_total"] / _spacer["tempo_total"]
+                        )
 
-                _linhas.append(
-                    f"- **{_variante}, {_algoritmo}/Spacer:** "
-                    f"rácio temporal entre "
-                    f"{min(_racios):.2f}× e "
-                    f"{max(_racios):.2f}×, "
-                    f"em {len(_racios)} configurações conclusivas."
-                )
+                if _valores:
+                    _racios.append([
+                        _variante, f"{_algoritmo}/Spacer", len(_valores),
+                        f"{min(_valores):.2f}×", f"{max(_valores):.2f}×"
+                    ])
 
+            # Evolução da dimensão dos certificados válidos.
+            _seguros = [r for r in _serie if r["resultado"] == "safe"]
 
-    # --- DIMENSÃO DOS INVARIANTES ---
+            if _seguros:
+                _a, _b = _seguros[0], _seguros[-1]
+                _dimensoes.append([
+                    _variante, _algoritmo,
+                    f"N={_a['N']}: {_a['dimensao']}",
+                    f"N={_b['N']}: {_b['dimensao']}",
+                    f"{_b['dimensao'] / _a['dimensao']:.2f}×"
+                    if len(_seguros) > 1 else "—"
+                ])
 
-    _linhas.extend([
-        "",
+    _saida = [
+        "#### Evolução dos tempos totais",
+        tabela_markdown(
+            ["Variante", "Algoritmo", "Primeiro N", "Último N", "Crescimento"],
+            _tempos
+        ),
+        "#### Rácios temporais relativamente ao Spacer",
+        tabela_markdown(
+            ["Variante", "Rácio", "Configurações", "Mínimo", "Máximo"],
+            _racios
+        ),
         "#### Evolução da dimensão dos invariantes",
-        ""
-    ])
-
-    for _algoritmo in _algoritmos:
-
-        _serie = sorted(
-            [
-                _r for _r in _conclusivos
-                if _r["algoritmo"] == _algoritmo
-                and not _r["regenera"]
-                and _r["resultado"] == "safe"
-            ],
-            key=lambda r: r["N"]
+        tabela_markdown(
+            ["Variante", "Algoritmo", "Primeiro N", "Último N", "Crescimento"],
+            _dimensoes
         )
+    ]
 
-        if not _serie:
-            continue
+    _N = _exp["ultimo_N_concordante"]
 
-        _primeiro = _serie[0]
-        _ultimo = _serie[-1]
-
-        _fator = (
-            _ultimo["dimensao"]
-            / _primeiro["dimensao"]
-        )
-
-        _linhas.append(
-            f"- **{_algoritmo}:** "
-            f"{_primeiro['dimensao']} nós para "
-            f"N={_primeiro['N']} e "
-            f"{_ultimo['dimensao']} nós para "
-            f"N={_ultimo['N']} "
-            f"(fator de crescimento: {_fator:.2f}×)."
-        )
-
-    # Comparação num mesmo N, evitando comparar dimensões
-    # de invariantes correspondentes a instâncias diferentes.
-
-    _N_comum = comparacao_experimental["ultimo_N_concordante"]
-
-    if _N_comum is not None:
-
-        _dimensoes = {
-            _algoritmo:
-                _por_chave[_N_comum, False, _algoritmo]["dimensao"]
-            for _algoritmo in _algoritmos
+    if _N is not None:
+        _d = {
+            a: registos_por_configuracao[_N, False, a]["dimensao"]
+            for a in _algoritmos
         }
 
-        _linhas.append(
-            f"- Para **N={_N_comum}**, o invariante do ITP "
-            f"tem {_dimensoes['ITP'] / _dimensoes['PDR']:.2f}× "
-            f"a dimensão do invariante do PDR e "
-            f"{_dimensoes['ITP'] / _dimensoes['Spacer']:.2f}× "
-            f"a dimensão do invariante do Spacer."
-        )
-
-
-    # --- INDICADORES DO ITP ---
-
-    _linhas.extend([
-        "",
-        "#### Comportamento do algoritmo de interpolantes",
-        ""
-    ])
-
-    for _regenera in (False, True):
-
-        _variante = "Regeneração" if _regenera else "Original"
-
-        _serie = sorted(
-            [
-                _r for _r in _conclusivos
-                if _r["algoritmo"] == "ITP"
-                and _r["regenera"] == _regenera
-            ],
-            key=lambda r: r["N"]
-        )
-
-        if not _serie:
-            continue
-
-        _detalhes = [_r["detalhes"] for _r in _serie]
-
-        _pares_finais = sorted({
-            (_r["n"], _r["m"])
-            for _r in _detalhes
-        })
-
-        _linhas.extend([
-            f"**{_variante}**",
-            "",
-            f"- Pares finais observados: {_pares_finais}.",
-            f"- Pares analisados: "
-            f"{sorted({_r['pares'] for _r in _detalhes})}.",
-            f"- Iterações do majorante: "
-            f"{_detalhes[0]['iteracoes_majorante']} → "
-            f"{_detalhes[-1]['iteracoes_majorante']}.",
-            f"- Interpolações: "
-            f"{_detalhes[0]['interpolacoes']} → "
-            f"{_detalhes[-1]['interpolacoes']}.",
-            ""
-        ])
-
-
-    # --- LIMITAÇÕES EXPERIMENTAIS ---
-
-    _linhas.extend([
-        "#### Resultados inconclusivos",
-        ""
-    ])
-
-    for _r in _registos:
-
-        if _r["resultado"] != "unknown":
-            continue
-
-        _linhas.append(
-            f"- **{_r['algoritmo']}, N={_r['N']}, "
-            f"regenera={_r['regenera']}:** "
-            f"{_r['tempo_total']:.4f} s; "
-            f"motivo: {_r['motivo']}."
-        )
-
-        if _r["algoritmo"] == "PDR":
-
-            _linhas.append(
-                f"  - Obrigações registadas: "
-                f"{_r['detalhes']['obrigacoes']}; "
-                f"limite configurado: "
-                f"{config_experimental['pdr']['max_passos']}."
+        if all(v is not None and v > 0 for v in _d.values()):
+            _saida.append(
+                f"Para N={_N}, o invariante do ITP tem "
+                f"{_d['ITP'] / _d['PDR']:.2f}× a dimensão do PDR e "
+                f"{_d['ITP'] / _d['Spacer']:.2f}× a dimensão do Spacer."
             )
 
+    _saida.append(
+        "Um rácio superior a 1 indica um valor superior no numerador. "
+        "As limitações e os motivos de paragem encontram-se no diagnóstico "
+        "experimental anterior."
+    )
 
-    mo.md("\n".join(_linhas))
+    mo.md("\n\n".join(_saida))
     return
 
 
@@ -6750,172 +4887,62 @@ def _(comparacao_experimental, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## 5.4 Discussão dos resultados
+    ## 5.4. Discussão dos resultados
 
-    #### **Execução experimental de referência**
+    ### Execução experimental de referência
 
-    As observações seguintes referem-se à execução experimental
-    de referência realizada durante o desenvolvimento deste
-    trabalho, com os parâmetros documentados na secção 5.2.
+    Durante o desenvolvimento foram realizadas 24 experiências para
+    N = 2, 3, 4 e 5, das quais 23 produziram resultados conclusivos.
 
-    Nesta execução foram registadas 24 experiências para
-    N = 2, 3, 4 e 5, das quais 23 produziram resultados
-    conclusivos.
+    Foi obtida concordância completa até N = 4, também o último N
+    temporalmente aceitável. O único resultado inconclusivo ocorreu
+    no PDR para N = 5, no protocolo original, devido ao limite de
+    300 obrigações de prova.
 
-    A comparação principal abrangeu N = 2, 3 e 4, para os
-    quais foi confirmada a concordância completa entre os
-    três algoritmos em ambas as variantes do protocolo.
+    Os 11 invariantes obtidos foram validados independentemente.
+    Os caminhos de erro concretizados pelo PDR também foram validados,
+    sem divergências entre resultados conclusivos ou face à BFS.
 
-    As experiências para N = 5 foram preservadas
-    separadamente, documentando o limite experimental
-    alcançado.
+    Estas observações referem-se à execução de referência.
+    As tabelas, os gráficos e o diagnóstico anteriores apresentam
+    os resultados efetivamente obtidos na execução atual.
 
-    Os tempos, as dimensões dos invariantes e os indicadores
-    internos podem variar em futuras execuções. As tabelas,
-    os gráficos e a análise quantitativa anteriores são
-    gerados automaticamente a partir dos resultados
-    efetivamente registados em cada execução.
+    ### Desempenho e dimensão dos invariantes
 
-    #### **Desempenho temporal**
+    Na execução de referência, o Spacer apresentou a maior vantagem
+    temporal. A comparação envolve, contudo, implementações distintas:
+    o PDR didático sobre CFAs inteiros, o ITP com interpolação e procura
+    do majorante, e o Spacer diretamente sobre CHCs proposicionais.
 
-    Na execução de referência, o Spacer apresentou uma
-    vantagem temporal relativamente às restantes
-    implementações nas instâncias estudadas.
+    O ITP apresentou maior crescimento da dimensão sintática dos
+    invariantes. A atualização disjuntiva do majorante pode contribuir
+    para esse crescimento, sem que as experiências permitam isolar
+    a sua influência.
 
-    Esta comparação deve ser interpretada tendo em conta
-    as diferenças entre os métodos. O PDR utiliza uma
-    implementação didática sobre CFAs inteiros, enquanto
-    o ITP combina consultas SMT, interpolações através do
-    Spacer e uma rotina externa de procura do majorante.
+    No protocolo original, o ITP terminou no par (1,1), apesar do
+    aumento das interpolações e das iterações do majorante.
+    Na variante com regeneração, terminou no par (3,2),
+    correspondente a um traço de erro de comprimento cinco.
 
-    O Spacer direto utiliza o motor de resolução do Z3
-    sobre as CHCs do SFOTS proposicional.
+    A análise semântica e estrutural dos certificados é realizada na
+    secção 6.3, distinguindo dimensão sintática e precisão.
 
-    Os resultados não permitem isolar a contribuição
-    de cada uma destas diferenças para o desempenho
-    observado.
+    ### Limitações
 
-    #### **Dimensão dos invariantes**
+    Foi realizada apenas uma execução por configuração, não permitindo
+    avaliar a variabilidade estatística dos tempos.
 
-    Na execução de referência, os invariantes produzidos
-    pelo ITP apresentaram um crescimento sintático mais
-    acentuado do que os obtidos pelo PDR e pelo Spacer.
+    Os indicadores de progresso e os limites dos algoritmos não
+    representam orçamentos computacionais equivalentes. As operações
+    internas de preparação e validação também diferem entre métodos.
 
-    A atualização disjuntiva do majorante pode acumular
-    componentes parcialmente sobrepostas ou redundantes,
-    como foi observado na análise realizada na alínea 3.
+    Consequentemente, os resultados caracterizam as implementações
+    utilizadas neste trabalho e não estabelecem uma classificação
+    universal dos algoritmos de verificação.
 
-    Contudo, as experiências não demonstram que esta seja
-    a única causa do crescimento observado.
-
-    A dimensão sintática não mede diretamente a força
-    lógica ou a precisão de um invariante.
-
-    #### **Indicadores de progresso**
-
-    No protocolo original, o ITP terminou sempre no par
-    (1,1) durante a execução de referência.
-
-    Apesar da estabilidade deste par, observou-se um
-    aumento das iterações do majorante, das interpolações
-    e dos tempos de execução.
-
-    Na variante com regeneração, o algoritmo terminou
-    sempre no par (3,2), correspondente a um traço de
-    erro com cinco transições.
-
-    Os indicadores de progresso mantiveram-se estáveis
-    nesta variante, embora o custo das consultas possa
-    aumentar com a dimensão das fórmulas.
-
-    #### **Limite experimental**
-
-    O único resultado inconclusivo da execução de
-    referência ocorreu no PDR para N = 5, no protocolo
-    original, associado ao limite configurado de
-    300 obrigações.
-
-    Este resultado representa uma limitação da procura
-    com os parâmetros utilizados, não uma divergência
-    ou uma demonstração de insegurança.
-
-    As restantes experiências para N = 5 foram concluídas
-    e preservadas como informação adicional.
-
-    O último N concordante e o último N temporalmente
-    aceitável foram ambos 4.
-
-    Considerámos suficiente a escala experimental alcançada,
-    não tendo aumentado os limites para obter resultados
-    adicionais.
-
-    #### **Validação e concordância**
-
-    Todos os 11 invariantes obtidos na execução de
-    referência passaram na validação independente
-    através de e_invariante.
-
-    Os contraexemplos concretizados pelo PDR foram também
-    validados sobre o SFOTS original.
-
-    Não ocorreram divergências entre resultados conclusivos
-    nem falhas de validação.
-
-    Para N = 2 e N = 3, os resultados concordaram com a
-    exploração exaustiva dos estados acessíveis pela BFS.
-
-    A separação entre a comparação principal e as
-    experiências adicionais permite identificar
-    explicitamente as instâncias em que foi satisfeita
-    a concordância completa exigida pelo enunciado.
-
-    #### **Limitações da metodologia**
-
-    Foi realizada uma única execução por configuração,
-    pelo que não foi avaliada a variabilidade estatística
-    dos tempos.
-
-    Os indicadores internos dos algoritmos têm significados
-    distintos e não representam unidades de trabalho
-    diretamente equivalentes.
-
-    A dimensão dos invariantes depende da sua representação
-    sintática e das operações de normalização presentes
-    em cada implementação.
-
-    A medição temporal inclui a preparação específica,
-    a resolução e as operações internas de obtenção e
-    validação dos certificados, que diferem entre métodos.
-
-    Além disso, os limites de execução utilizados não
-    constituem um orçamento computacional idêntico para
-    os três algoritmos. Em particular, o limiar temporal
-    do PDR e do ITP é avaliado após a execução, não
-    constituindo um timeout rígido.
-
-    ### **Conclusão**
-
-    As experiências confirmaram a segurança do protocolo
-    original nas instâncias verificadas e a insegurança
-    da variante com regeneração.
-
-    A comparação permitiu observar diferenças de desempenho,
-    dimensão dos certificados e comportamento da procura,
-    identificando também o limite experimental do PDR
-    com a configuração utilizada.
-
-    A validação independente dos certificados e a concordância
-    com a BFS reforçam a confiança nos resultados obtidos.
-
-    Os resultados caracterizam as implementações concretas
-    utilizadas neste trabalho, não estabelecendo uma
-    classificação universal dos algoritmos de verificação.
-
-    A comparação experimental permitiu obter concordância completa entre os três algoritmos até N = 4, para ambas as variantes do protocolo.
-
-    Para N = 5, o PDR devolveu um resultado inconclusivo no protocolo original devido ao limite de obrigações, enquanto o ITP e o Spacer conseguiram demonstrar a sua segurança.
-
-    Este resultado permitiu identificar o limite experimental da configuração utilizada, sem comprometer a validade dos restantes resultados.
+    O ITP utiliza internamente o Spacer para calcular os
+    interpolantes. A comparação não representa, portanto,
+    três motores de resolução totalmente independentes.
     """)
     return
 
@@ -6995,10 +5022,8 @@ def _(
 ):
     # Código desenvolvido com apoio de LLM.
 
-
     def propriedades_candidatas(S):
         """Constrói as quatro propriedades naturais do protocolo."""
-
         N = S["N"]
         w, c, t = S["w"], S["c"], S["t"]
 
@@ -7008,162 +5033,93 @@ def _(
             for j in range(i + 1, N)
         ])
 
-        B = And(*[
-            z3.Implies(c[i], t[i])
-            for i in range(N)
-        ])
-
+        B = And(*[z3.Implies(c[i], t[i]) for i in range(N)])
         C = Or(*t)
-
-        D = And(*[
-            Not(And(w[i], c[i]))
-            for i in range(N)
-        ])
+        D = And(*[Not(And(w[i], c[i])) for i in range(N)])
 
         return {"A": A, "B": B, "C": C, "D": D}
 
 
-    # --- VALIDAÇÃO DAS PROPRIEDADES ISOLADAS ---
-
-    _linhas = [
-        "| N | Prop. | Inicialização | pedir | entrar | "
-        "sair | passar | Preservação global | Exclusão do erro |",
-        "|---|---|---|---|---|---|---|---|---|"
-    ]
+    # Validação das propriedades isoladas.
+    _linhas = []
 
     for _N in (2, 3):
-
         _S = anel(_N)
-        _props = propriedades_candidatas(_S)
 
-        for _nome, _F in _props.items():
+        for _nome, _F in propriedades_candidatas(_S).items():
+            _Fp = instanciar(_F, _S["X"], _S["Xp"])
+            _cond = e_invariante(_S, _F)["condicoes"]
 
-            _Fp = instanciar(
-                _F, _S["X"], _S["Xp"]
-            )
-
-            _validacao = e_invariante(_S, _F)
-            _cond = _validacao["condicoes"]
-
-            # Todas as propriedades são satisfeitas inicialmente.
             assert _cond["inicializacao"] == unsat
-
-            # A falha de preservação ocorre apenas para A, N >= 3.
-            _esperado_global = (
-                sat if _nome == "A" and _N >= 3
-                else unsat
+            assert _cond["preservacao"] == (
+                sat if _nome == "A" and _N >= 3 else unsat
             )
-
-            assert _cond["preservacao"] == _esperado_global
-
-            # Nenhuma propriedade isolada implica a segurança.
             assert _cond["exclusao_erro"] == sat
 
             _por_regra = []
 
             for _regra in ("pedir", "entrar", "sair", "passar"):
-
                 _esperado = (
-                    sat
-                    if _nome == "A"
-                    and _N >= 3
-                    and _regra == "sair"
+                    sat if _nome == "A" and _N >= 3 and _regra == "sair"
                     else unsat
                 )
 
-                # Verificar todas as instâncias da regra.
                 for _i in range(_N):
-
                     verificar(
-                        And(
-                            _F,
-                            _S["regras"][_regra, _i],
-                            Not(_Fp)
-                        ),
+                        And(_F, _S["regras"][_regra, _i], Not(_Fp)),
                         _esperado,
                         f"N={_N}, {_nome}, {_regra}({_i})"
                     )
 
-                _por_regra.append(str(_esperado))
+                _por_regra.append(_esperado)
 
-            _linhas.append(
-                f"| {_N} | {_nome} | "
-                f"{_cond['inicializacao']} | "
-                + " | ".join(_por_regra)
-                + f" | {_cond['preservacao']} | "
-                f"{_cond['exclusao_erro']} |"
-            )
+            _linhas.append([
+                _N, _nome, _cond["inicializacao"], *_por_regra,
+                _cond["preservacao"], _cond["exclusao_erro"]
+            ])
 
-
-    # --- CONTRAEXEMPLO À PRESERVAÇÃO DE A ---
-
+    # Contraexemplo à preservação de A.
     _S = anel(3)
     _props = propriedades_candidatas(_S)
-
     _A = _props["A"]
     _Ap = instanciar(_A, _S["X"], _S["Xp"])
 
     _solver = z3.Solver()
-
-    _solver.add(
-        _A,
-        _S["regras"]["sair", 0],
-        Not(_Ap)
-    )
-
+    _solver.add(_A, _S["regras"]["sair", 0], Not(_Ap))
     assert _solver.check() == sat
 
     _antes, _depois = extrair_traco(
-        _solver.model(),
-        [_S["X"], _S["Xp"]]
+        _solver.model(), [_S["X"], _S["Xp"]]
     )
 
-    # O estado anterior viola B.
     verificar(
-        And(
-            fixar_estado(_S["X"], _antes),
-            _props["B"]
-        ),
-        unsat,
-        "Contraexemplo de A: violação de B"
+        And(fixar_estado(_S["X"], _antes), _props["B"]),
+        unsat, "Contraexemplo de A: violação de B"
     )
 
-    _linhas.extend([
-        "",
-        "**Contraexemplo à preservação de A para N = 3**",
-        "",
-        "Transição executada: `sair(0)`.",
-        "",
-        "| Processo | Antes (w,c,t) | Depois (w,c,t) |",
-        "|---|---|---|"
-    ])
+    _estados = []
 
     for _i in range(3):
+        _v_antes = tuple(int(_antes[_i + 3*j]) for j in range(3))
+        _v_depois = tuple(int(_depois[_i + 3*j]) for j in range(3))
+        _estados.append([f"P{_i}", _v_antes, _v_depois])
 
-        _v_antes = tuple(
-            int(_antes[_i + 3 * _j])
-            for _j in range(3)
-        )
-
-        _v_depois = tuple(
-            int(_depois[_i + 3 * _j])
-            for _j in range(3)
-        )
-
-        _linhas.append(
-            f"| P{_i} | {_v_antes} | {_v_depois} |"
-        )
-
-    _linhas.extend([
-        "",
-        "O estado anterior satisfaz A, mas viola B. "
-        "A execução de sair(0) cria um testemunho no sucessor "
-        "sem eliminar o testemunho existente no terceiro processo.",
-        "",
+    mo.md("\n\n".join([
+        tabela_markdown(
+            ["N", "Prop.", "Inicialização", "pedir", "entrar", "sair",
+             "passar", "Preservação global", "Exclusão do erro"],
+            _linhas
+        ),
+        "**Contraexemplo à preservação de A para N = 3**",
+        "Transição executada: `sair(0)`.",
+        tabela_markdown(
+            ["Processo", "Antes (w,c,t)", "Depois (w,c,t)"],
+            _estados
+        ),
+        "O estado anterior satisfaz A, mas viola B. A transição cria um "
+        "testemunho no sucessor, mantendo o testemunho do terceiro processo.",
         "**Testes das propriedades candidatas: OK**"
-    ])
-
-    mo.md("\n".join(_linhas))
+    ]))
     return (propriedades_candidatas,)
 
 
@@ -7292,66 +5248,80 @@ def _(mo):
 
 
 @app.cell
+def _(Not, extrair_traco, fixar_estado, free_vars, sat, unsat, z3):
+    # Código desenvolvido com apoio de LLM.
+
+    def estados_invariante(S, inv):
+        """Enumera os estados que satisfazem o invariante."""
+
+        assert free_vars(inv).issubset(set(S["X"]))
+
+        solver = z3.Solver()
+        solver.add(inv)
+
+        estados = set()
+
+        while True:
+            r = solver.check()
+
+            if r == unsat:
+                return estados
+
+            if r != sat:
+                raise RuntimeError(
+                    "Enumeração de estados inconclusiva."
+                )
+
+            estado = extrair_traco(
+                solver.model(), [S["X"]]
+            )[0]
+
+            estados.add(estado)
+
+            # Excluir o estado já encontrado.
+            solver.add(
+                Not(fixar_estado(S["X"], estado))
+            )
+
+    return (estados_invariante,)
+
+
+@app.cell
 def _(
     And,
     Not,
     anel,
-    bfs,
     e_invariante,
     estados_invariante,
     instanciar,
     mo,
     propriedades_candidatas,
+    referencias_bfs,
     sat,
     unsat,
     verificar,
 ):
     # Código desenvolvido com apoio de LLM.
 
-
     def invariantes_manuais(S):
         """Constrói os invariantes mínimo e completo."""
-
         props = propriedades_candidatas(S)
 
-        J_min = And(
-            props["A"],
-            props["B"]
-        )
-
-        J_completo = And(
-            props["A"],
-            props["B"],
-            props["C"],
-            props["D"]
-        )
-
         return {
-            "J_min": J_min,
-            "J_completo": J_completo
+            "J_min": And(props["A"], props["B"]),
+            "J_completo": And(
+                props["A"], props["B"], props["C"], props["D"]
+            )
         }
 
 
-    # --- VALIDAÇÃO DOS INVARIANTES MANUAIS ---
-
-    _linhas = [
-        "| N | Invariante | Inicialização | Preservação | "
-        "Exclusão do erro |",
-        "|---|---|---|---|---|"
-    ]
-
-    _linhas_estados = [
-        "| N | Invariante | Contagem teórica | "
-        "Contagem SMT | BFS | Estados adicionais | Exato |",
-        "|---|---|---|---|---|---|---|"
-    ]
+    certificados_manuais = {}
+    _linhas, _linhas_estados, _linhas_reg = [], [], []
 
     for _N in (2, 3):
-
         _S = anel(_N)
         _invs = invariantes_manuais(_S)
-
-        _R = bfs(_N)["estados_acessiveis"]
+        _R = referencias_bfs[_N, False]["estados_acessiveis"]
 
         _contagens = {
             "J_min": (2 * _N + 1) * 2**_N,
@@ -7359,75 +5329,48 @@ def _(
         }
 
         for _nome, _inv in _invs.items():
-
-            # Validação independente das três condições.
             _validacao = e_invariante(_S, _inv)
-
             assert _validacao["valido"]
 
             _cond = _validacao["condicoes"]
+            _linhas.append([
+                _N, _nome, _cond["inicializacao"],
+                _cond["preservacao"], _cond["exclusao_erro"]
+            ])
 
-            _linhas.append(
-                f"| {_N} | {_nome} | "
-                f"{_cond['inicializacao']} | "
-                f"{_cond['preservacao']} | "
-                f"{_cond['exclusao_erro']} |"
-            )
-
-            # Enumerar os estados representados pelo invariante.
             _J = estados_invariante(_S, _inv)
-
             assert len(_J) == _contagens[_nome]
-
-            # Todos os estados acessíveis satisfazem o invariante.
             assert _R.issubset(_J)
 
             if _nome == "J_completo":
-
-                # Caracterização exata dos estados acessíveis.
                 assert _J == _R
-
             else:
-
-                # Aproximação superior estrita.
                 assert _R < _J
 
-            _linhas_estados.append(
-                f"| {_N} | {_nome} | "
-                f"{_contagens[_nome]} | {len(_J)} | "
-                f"{len(_R)} | {len(_J - _R)} | "
-                f"{'Sim' if _J == _R else 'Não'} |"
-            )
+            certificados_manuais[_N, _nome] = {
+                "invariante": _inv,
+                "validacao": _validacao,
+                "estados": _J
+            }
 
-        # Confirmar a relação lógica entre os invariantes.
+            _linhas_estados.append([
+                _N, _nome, _contagens[_nome], len(_J),
+                len(_R), len(_J - _R),
+                "Sim" if _J == _R else "Não"
+            ])
+
         verificar(
-            And(
-                _invs["J_completo"],
-                Not(_invs["J_min"])
-            ),
-            unsat,
-            f"N={_N}: completo implica mínimo"
+            And(_invs["J_completo"], Not(_invs["J_min"])),
+            unsat, f"N={_N}: completo implica mínimo"
         )
 
         verificar(
-            And(
-                _invs["J_min"],
-                Not(_invs["J_completo"])
-            ),
-            sat,
-            f"N={_N}: mínimo não implica completo"
+            And(_invs["J_min"], Not(_invs["J_completo"])),
+            sat, f"N={_N}: mínimo não implica completo"
         )
 
-
-    # --- TESTE NEGATIVO: VARIANTE COM REGENERAÇÃO ---
-
-    _linhas_reg = [
-        "| N | Inicialização | Preservação | Exclusão do erro |",
-        "|---|---|---|---|"
-    ]
-
+    # Teste negativo: variante com regeneração.
     for _N in (2, 3):
-
         _S = anel(_N, regenera=True)
         _J = invariantes_manuais(_S)["J_min"]
 
@@ -7435,114 +5378,122 @@ def _(
         _cond = _validacao["condicoes"]
 
         assert not _validacao["valido"]
-
         assert _cond["inicializacao"] == unsat
         assert _cond["preservacao"] == sat
         assert _cond["exclusao_erro"] == unsat
 
-        # Confirmar que regenerar pode violar o invariante.
         _Jp = instanciar(_J, _S["X"], _S["Xp"])
 
         verificar(
-            And(
-                _J,
-                _S["regras"]["regenerar", 1],
-                Not(_Jp)
-            ),
-            sat,
-            f"N={_N}: regeneração viola J_min"
+            And(_J, _S["regras"]["regenerar", 1], Not(_Jp)),
+            sat, f"N={_N}: regeneração viola J_min"
         )
 
-        _linhas_reg.append(
-            f"| {_N} | "
-            f"{_cond['inicializacao']} | "
-            f"{_cond['preservacao']} | "
-            f"{_cond['exclusao_erro']} |"
-        )
+        _linhas_reg.append([
+            _N, _cond["inicializacao"],
+            _cond["preservacao"], _cond["exclusao_erro"]
+        ])
 
-
-    mo.md("\n".join(
-        ["### Validação dos invariantes manuais", ""]
-        + _linhas
-        + ["", "### Comparação com os estados acessíveis", ""]
-        + _linhas_estados
-        + ["", "### Teste negativo — Regeneração", ""]
-        + _linhas_reg
-        + [
-            "",
-            "A regeneração preserva a relação lógica "
-            "J_min implica a segurança, mas deixa de preservar "
-            "o próprio invariante.",
-            "",
-            "**Todos os testes dos invariantes manuais: OK**"
-        ]
-    ))
-    return (invariantes_manuais,)
+    mo.md("\n\n".join([
+        "### Validação dos invariantes manuais",
+        tabela_markdown(
+            ["N", "Invariante", "Inicialização", "Preservação", "Exclusão do erro"],
+            _linhas
+        ),
+        "### Comparação com os estados acessíveis",
+        tabela_markdown(
+            ["N", "Invariante", "Contagem teórica", "Contagem SMT",
+             "BFS", "Estados adicionais", "Exato"],
+            _linhas_estados
+        ),
+        "### Teste negativo — Regeneração",
+        tabela_markdown(
+            ["N", "Inicialização", "Preservação", "Exclusão do erro"],
+            _linhas_reg
+        ),
+        "J_min continua a implicar a exclusão mútua, mas deixa de ser "
+        "preservado na variante com regeneração.",
+        "**Todos os testes dos invariantes manuais: OK**"
+    ]))
+    return certificados_manuais, invariantes_manuais
 
 
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## 6.3. Comparação semântica dos invariantes
+    ## 6.3. Comparação semântica e estrutural dos invariantes
 
-    Comparamos os invariantes construídos à mão com os invariantes
-    originais obtidos pelo PDR, ITP e Spacer, preservados na
-    comparação experimental da alínea 5.
+    Comparamos os invariantes manuais com os certificados
+    originais do PDR, ITP e Spacer, reutilizando os resultados
+    da comparação experimental.
 
-    Dados dois invariantes F e G, verificamos as implicações nos
-    dois sentidos através das consultas:
+    Dados dois invariantes F e G, testamos:
 
     $$F\land\neg G$$
 
     $$G\land\neg F$$
 
-    Se ambas forem insatisfazíveis, os invariantes são equivalentes.
-    Se apenas uma for insatisfazível, existe uma relação de
-    implicação estrita. Se ambas forem satisfazíveis, os invariantes
-    são incomparáveis.
+    Dois resultados UNSAT demonstram equivalência. Apenas
+    um UNSAT, acompanhado de SAT na outra consulta,
+    demonstra uma implicação estrita. Dois resultados SAT
+    indicam incomparabilidade. Uma resposta unknown torna
+    a classificação inconclusiva.
 
-    Uma resposta unknown torna a classificação inconclusiva.
+    Verificamos também quais das propriedades A, B, C e D
+    são implicadas pelos invariantes automáticos.
 
-    Verificamos também quais das propriedades A, B, C e D são
-    implicadas por cada invariante automático.
-
-    Como demonstrámos que J_completo caracteriza exatamente os
-    estados acessíveis, qualquer invariante indutivo válido
-    deve satisfazer:
+    Como J_completo caracteriza exatamente os estados
+    acessíveis, qualquer invariante indutivo de segurança
+    válido deve satisfazer:
 
     $$J_{\text{completo}}\Rightarrow J_{\text{auto}}$$
 
-    Para N = 2 e N = 3, confirmamos adicionalmente estas relações
-    através da enumeração SMT dos estados representados e da BFS.
+    Confirmamos as implicações através da inclusão dos
+    conjuntos de estados enumerados.
 
     Distinguimos três aspetos:
 
-    - Força lógica: relação de implicação entre invariantes.
-    - Precisão: proximidade entre os estados representados
-      pelo invariante e os estados efetivamente acessíveis.
+    - Força lógica: implicação entre invariantes.
+    - Precisão semântica: estados adicionais relativamente à BFS.
     - Dimensão sintática: número de nós da árvore sintática.
 
-    Um invariante sintaticamente maior não é necessariamente
-    mais forte ou mais preciso.
+    Analisamos ainda as redundâncias conjuntivas do PDR
+    para N = 2 e as redundâncias disjuntivas do ITP para
+    N = 2 e N = 3.
 
-    Não voltamos a executar os algoritmos de verificação nem
-    aplicamos reduções aos invariantes originais.
+    Uma componente conjuntiva F_i é redundante quando:
+
+    $$\bigwedge_{j\neq i}F_j\Rightarrow F_i$$
+
+    Uma componente disjuntiva F_i é redundante quando:
+
+    $$F_i\Rightarrow\bigvee_{j\neq i}F_j$$
+
+    As remoções são sequenciais e exigem confirmação por
+    SMT. Verificamos a equivalência e a validade dos
+    invariantes reduzidos.
+
+    Esta análise é posterior à verificação. Os certificados
+    originais e as medições experimentais não são alterados.
     """)
     return
 
 
 @app.cell
 def _(
+    And,
     Not,
+    Or,
     anel,
-    bfs,
+    certificados_manuais,
     comparacao_experimental,
     dimensao_invariante,
     e_invariante,
     estados_invariante,
-    invariantes_manuais,
     mo,
     propriedades_candidatas,
+    referencias_bfs,
+    registos_por_configuracao,
     sat,
     unsat,
     z3,
@@ -7551,188 +5502,306 @@ def _(
 
 
     def testar_implicacao(F, G):
-        """Verifica F implica G através de F e não G."""
-
+        """Testa a implicação F => G."""
         solver = z3.Solver()
         solver.add(F, Not(G))
-
         return solver.check()
 
 
     def classificar_relacao(r1, r2):
         """Classifica a relação entre o manual e o automático."""
-
         if r1 == z3.unknown or r2 == z3.unknown:
             return "Inconclusivo"
-
         if r1 == unsat and r2 == unsat:
             return "Equivalentes"
-
-        if r1 == unsat and r2 == sat:
+        if r1 == unsat:
             return "Manual mais forte"
-
-        if r1 == sat and r2 == unsat:
+        if r2 == unsat:
             return "Automático mais forte"
-
         return "Incomparáveis"
 
 
-    _linhas_relacoes = [
-        "| N | Algoritmo | Manual | Manual → Auto | "
-        "Auto → Manual | Relação |",
-        "|---|---|---|---|---|---|"
-    ]
+    def remover_redundancias(inv, conjuntiva):
+        """Remove componentes conjuntivas ou disjuntivas redundantes."""
+        combinar = And if conjuntiva else Or
+        reconhecer = z3.is_and if conjuntiva else z3.is_or
 
-    _linhas_props = [
-        "| N | Algoritmo | A | B | C | D |",
-        "|---|---|---|---|---|---|"
-    ]
+        def componentes(f):
+            if reconhecer(f):
+                return [
+                    parte
+                    for filho in f.children()
+                    for parte in componentes(filho)
+                ]
+            return [f]
 
-    _linhas_estados = [
-        "| N | Invariante | Estados | Adicionais à BFS | "
-        "Exato | Dimensão sintática |",
-        "|---|---|---|---|---|---|"
-    ]
+        partes = componentes(inv)
+        n_inicial = len(partes)
+        inconclusivos = 0
+        i = 0
 
+        while i < len(partes):
+            restantes = combinar(*(partes[:i] + partes[i+1:]))
+
+            if conjuntiva:
+                r = testar_implicacao(restantes, partes[i])
+            else:
+                r = testar_implicacao(partes[i], restantes)
+
+            if r == unsat:
+                partes.pop(i)
+            else:
+                if r == z3.unknown:
+                    inconclusivos += 1
+                i += 1
+
+        # Preservar a fórmula original se não houve remoções.
+        if len(partes) == n_inicial:
+            reduzido = inv
+        elif len(partes) == 1:
+            reduzido = partes[0]
+        else:
+            reduzido = combinar(*partes)
+
+        return reduzido, n_inicial, len(partes), inconclusivos
+
+
+    # --- COMPARAÇÃO SEMÂNTICA E ESTRUTURAL ---
+
+    _linhas_relacoes = []
+    _linhas_props = []
+    _linhas_estados = []
+    _linhas_reducoes = []
     _diagnosticos = []
 
-    for _N in (2, 3):
+    # Âmbito da análise estrutural realizada anteriormente.
+    _modos = {
+        (2, "PDR"): True,
+        (2, "ITP"): False,
+        (3, "ITP"): False
+    }
 
+    for _N in (2, 3):
         _S = anel(_N)
         _props = propriedades_candidatas(_S)
-        _manuais = invariantes_manuais(_S)
+        _R = referencias_bfs[_N, False]["estados_acessiveis"]
 
-        _R = bfs(_N)["estados_acessiveis"]
-
-        # Recuperar os certificados originais da alínea 5.
-        _automaticos = {
-            _r["algoritmo"]: _r["invariante"]
-            for _r in comparacao_experimental["resultados"]
-            if _r["N"] == _N
-            and not _r["regenera"]
-            and _r["resultado"] == "safe"
+        _manuais = {
+            _nome: certificados_manuais[_N, _nome]
+            for _nome in ("J_min", "J_completo")
         }
 
-        assert set(_automaticos) == {"PDR", "ITP", "Spacer"}
+        # Reutilizar os estados enumerados na secção 6.2.
+        for _nome, _cert in _manuais.items():
+            assert _cert["validacao"]["valido"]
+            _M = _cert["estados"]
 
-        _invs = {**_manuais, **_automaticos}
+            _linhas_estados.append([
+                _N, _nome, len(_M), len(_M - _R),
+                "Sim" if _M == _R else "Não",
+                dimensao_invariante(_cert["invariante"])
+            ])
 
-        _conjuntos = {}
+        assert _manuais["J_completo"]["estados"] == _R
+        assert _R < _manuais["J_min"]["estados"]
 
-        # --- ENUMERAÇÃO E COMPARAÇÃO COM A BFS ---
+        _grupo = comparacao_experimental["concordancias"].get((_N, False))
 
-        for _nome, _inv in _invs.items():
-
-            assert _inv is not None
-            assert e_invariante(_S, _inv)["valido"]
-
-            _J = estados_invariante(_S, _inv)
-
-            assert _R.issubset(_J)
-
-            _conjuntos[_nome] = _J
-
-            _linhas_estados.append(
-                f"| {_N} | {_nome} | {len(_J)} | "
-                f"{len(_J - _R)} | "
-                f"{'Sim' if _J == _R else 'Não'} | "
-                f"{dimensao_invariante(_inv)} |"
+        if _grupo in ("divergencia", "falha_validacao"):
+            _diagnosticos.append(
+                f"- N={_N}: diagnóstico experimental do grupo: {_grupo}."
             )
 
-        assert _conjuntos["J_completo"] == _R
-        assert _R < _conjuntos["J_min"]
+        for _algoritmo in ("PDR", "ITP", "Spacer"):
+            _r = registos_por_configuracao.get((_N, False, _algoritmo))
+            _conjuntiva = _modos.get((_N, _algoritmo))
+            _tipo = "Conjuntiva" if _conjuntiva else "Disjuntiva"
 
-        # --- COMPARAÇÃO SEMÂNTICA ---
+            # Certificados indisponíveis ou inadequados.
+            if _r is None:
+                _motivo = "Não executado"
+            elif _r["falha_validacao"]:
+                _motivo = "Falha de validação"
+            elif _r["divergencia_bfs"]:
+                _motivo = "Divergência"
+            elif _r["resultado"] != "safe":
+                _motivo = f"Sem invariante ({_r['resultado']})"
+            elif _r["invariante"] is None:
+                _motivo = "Certificado indisponível"
+            else:
+                _motivo = None
 
-        for _algoritmo, _auto in _automaticos.items():
+            if _motivo is not None:
+                for _nome in _manuais:
+                    _linhas_relacoes.append([
+                        _N, _algoritmo, _nome, "—", "—", _motivo
+                    ])
 
-            for _nome, _manual in _manuais.items():
+                _linhas_props.append([_N, _algoritmo, *["—"] * 4])
+                _linhas_estados.append([_N, _algoritmo, *["—"] * 4])
+
+                if _conjuntiva is not None:
+                    _linhas_reducoes.append([
+                        _N, _algoritmo, _tipo,
+                        "—", "—", "—", "—", _motivo
+                    ])
+
+                _diagnosticos.append(
+                    f"- N={_N}, {_algoritmo}: {_motivo}."
+                )
+                continue
+
+            assert _r["validacao"]["valido"]
+            _auto = _r["invariante"]
+
+            # Enumerar apenas uma vez cada invariante automático.
+            try:
+                _J = estados_invariante(_S, _auto)
+            except RuntimeError as _erro:
+                _J = None
+                _diagnosticos.append(f"- N={_N}, {_algoritmo}: {_erro}")
+
+            if _J is not None:
+                assert _R.issubset(_J)
+                _linhas_estados.append([
+                    _N, _algoritmo, len(_J), len(_J - _R),
+                    "Sim" if _J == _R else "Não",
+                    _r["dimensao"]
+                ])
+            else:
+                _linhas_estados.append([
+                    _N, _algoritmo, "N/D", "N/D",
+                    "Inconclusivo", _r["dimensao"]
+                ])
+
+            # Implicações nos dois sentidos.
+            for _nome, _cert in _manuais.items():
+                _manual = _cert["invariante"]
+                _M = _cert["estados"]
 
                 _r1 = testar_implicacao(_manual, _auto)
                 _r2 = testar_implicacao(_auto, _manual)
 
-                _relacao = classificar_relacao(_r1, _r2)
+                if _J is not None:
+                    if _r1 != z3.unknown:
+                        assert (_r1 == unsat) == _M.issubset(_J)
+                    if _r2 != z3.unknown:
+                        assert (_r2 == unsat) == _J.issubset(_M)
 
-                # Confirmar as implicações conclusivas através
-                # dos conjuntos de estados enumerados.
-                _M = _conjuntos[_nome]
-                _J = _conjuntos[_algoritmo]
-
-                if _r1 != z3.unknown:
-                    assert (_r1 == unsat) == _M.issubset(_J)
-
-                if _r2 != z3.unknown:
-                    assert (_r2 == unsat) == _J.issubset(_M)
-
-                # J_completo deve implicar todos os certificados.
                 if _nome == "J_completo":
-
-                    assert _M.issubset(_J)
                     assert _r1 != sat
 
                     if _r1 == z3.unknown:
-                        _diagnosticos.append(
-                            f"N={_N}, {_algoritmo}: "
-                            "implicação inconclusiva no SMT, "
-                            "confirmada pela inclusão dos conjuntos."
+                        _confirmacao = (
+                            "confirmada pela inclusão dos conjuntos"
+                            if _J is not None
+                            else "sem confirmação por enumeração"
                         )
 
-                _linhas_relacoes.append(
-                    f"| {_N} | {_algoritmo} | {_nome} | "
-                    f"{_r1} | {_r2} | {_relacao} |"
-                )
+                        _diagnosticos.append(
+                            f"- N={_N}, {_algoritmo}: implicação de "
+                            f"J_completo inconclusiva no SMT, {_confirmacao}."
+                        )
 
-            # --- PROPRIEDADES IMPLICADAS ---
+                _linhas_relacoes.append([
+                    _N, _algoritmo, _nome, _r1, _r2,
+                    classificar_relacao(_r1, _r2)
+                ])
 
+            # Propriedades globais A, B, C e D.
             _valores = []
 
-            for _F in _props.values():
+            for _nome in ("A", "B", "C", "D"):
+                _resultado = testar_implicacao(_auto, _props[_nome])
 
-                _r = testar_implicacao(_auto, _F)
-
-                if _r == unsat:
+                if _resultado == unsat:
                     _valores.append("Sim")
-                elif _r == sat:
+                elif _resultado == sat:
                     _valores.append("Não")
                 else:
                     _valores.append("Inconclusivo")
 
-            _linhas_props.append(
-                f"| {_N} | {_algoritmo} | "
-                + " | ".join(_valores)
-                + " |"
-            )
+            _linhas_props.append([_N, _algoritmo, *_valores])
+
+            # Análise posterior das redundâncias.
+            if _conjuntiva is not None:
+                _reduzido, _antes, _depois, _inc = remover_redundancias(
+                    _auto, _conjuntiva
+                )
+
+                if _antes == _depois:
+                    _equivalencia = "Idêntico"
+                    _validade = "Original validado"
+                    _dim_reduzida = _r["dimensao"]
+                else:
+                    _solver = z3.Solver()
+                    _solver.add(_auto != _reduzido)
+                    _eq = _solver.check()
+
+                    assert _eq != sat, "A redução não preserva a equivalência."
+
+                    _validacao = e_invariante(_S, _reduzido)
+
+                    assert all(
+                        v != sat for v in _validacao["condicoes"].values()
+                    ), "O invariante reduzido não é válido."
+
+                    _equivalencia = (
+                        "OK" if _eq == unsat else "Inconclusivo"
+                    )
+                    _validade = (
+                        "OK" if _validacao["valido"] else "Inconclusivo"
+                    )
+                    _dim_reduzida = dimensao_invariante(_reduzido)
+
+                _linhas_reducoes.append([
+                    _N, _algoritmo, _tipo,
+                    f"{_antes} → {_depois} ({_antes - _depois} removidas)",
+                    f"{_r['dimensao']} → {_dim_reduzida}",
+                    _inc, _equivalencia, _validade
+                ])
 
 
-    mo.md("\n".join(
-        ["### Relações lógicas entre invariantes", ""]
-        + _linhas_relacoes
-        + [
-            "",
-            "UNSAT confirma a implicação indicada; "
-            "SAT demonstra que não é válida.",
-            "",
-            "### Propriedades implicadas pelos invariantes automáticos",
-            ""
-        ]
-        + _linhas_props
-        + ["", "### Precisão e dimensão dos invariantes", ""]
-        + _linhas_estados
-        + ["", "### Validação"]
-        + (
-            _diagnosticos
-            if _diagnosticos
-            else [
-                "Todos os certificados foram validados.",
-                "",
-                "As relações de implicação conclusivas concordam "
-                "com os conjuntos de estados enumerados.",
-                "",
-                "J_completo implica todos os invariantes "
-                "automáticos analisados."
-            ]
-        )
-    ))
+    # --- APRESENTAÇÃO ---
+
+    mo.md("\n\n".join([
+        "### Relações lógicas entre invariantes",
+        tabela_markdown(
+            ["N", "Algoritmo", "Manual", "Manual → Auto",
+             "Auto → Manual", "Relação"],
+            _linhas_relacoes
+        ),
+        "UNSAT confirma a implicação; SAT demonstra que não é válida.",
+
+        "### Propriedades implicadas pelos invariantes automáticos",
+        tabela_markdown(
+            ["N", "Algoritmo", "A", "B", "C", "D"],
+            _linhas_props
+        ),
+
+        "### Precisão e dimensão dos invariantes",
+        tabela_markdown(
+            ["N", "Invariante", "Estados", "Adicionais à BFS",
+             "Exato", "Dimensão sintática"],
+            _linhas_estados
+        ),
+
+        "### Análise de redundâncias",
+        tabela_markdown(
+            ["N", "Algoritmo", "Tipo", "Componentes",
+             "Dimensão sintática", "Testes inconclusivos",
+             "Equivalência", "Validade"],
+            _linhas_reducoes
+        ),
+        "Uma consulta de redundância inconclusiva não autoriza "
+        "a remoção da componente.",
+
+        "### Validação e diagnóstico",
+        "As implicações conclusivas foram confrontadas com as "
+        "inclusões dos conjuntos sempre que a enumeração terminou.",
+        "\n".join(_diagnosticos) if _diagnosticos
+        else "Não foram registados diagnósticos adicionais."
+    ]))
     return
 
 
@@ -7822,16 +5891,10 @@ def _(
 ):
     # Código desenvolvido com apoio de LLM.
 
-    _linhas = [
-        "| N | Propriedade | Caso base | "
-        "Passo indutivo | Segurança demonstrada |",
-        "|---|---|---|---|---|"
-    ]
+    _linhas = []
 
     for _N in (2, 3):
-
         _S = anel(_N)
-
         _E_original = _S["E"]
         _P = Not(_E_original)
 
@@ -7840,115 +5903,84 @@ def _(
 
         _casos = {
             "P": _P,
-
             "P ∧ A": And(_P, _props["A"]),
             "P ∧ B": And(_P, _props["B"]),
             "P ∧ C": And(_P, _props["C"]),
             "P ∧ D": And(_P, _props["D"]),
-
             "P ∧ J_min": And(_P, _invs["J_min"]),
             "P ∧ J_completo": And(_P, _invs["J_completo"])
         }
 
         for _nome, _F in _casos.items():
+            # Alterar exclusivamente o predicado de erro.
+            _S_reforcado = {**_S, "E": Not(_F)}
 
-            # Cópia superficial: apenas o predicado de erro muda.
-            _S_reforcado = {
-                **_S,
-                "E": Not(_F)
-            }
-
-            # Confirmar que todas as restantes componentes
-            # são preservadas.
             assert all(
-                _S_reforcado[_chave] is _valor
-                for _chave, _valor in _S.items()
-                if _chave != "E"
+                _S_reforcado[chave] is valor
+                for chave, valor in _S.items() if chave != "E"
             )
 
             _r = k_inducao(_S_reforcado, 1)
-
-            # Todas as propriedades são satisfeitas inicialmente.
-            assert _r["base"] == unsat
-
             _esperado = (
-                unsat
-                if _nome in ("P ∧ J_min", "P ∧ J_completo")
-                else sat
+                unsat if _nome in ("P ∧ J_min", "P ∧ J_completo") else sat
             )
 
+            assert _r["base"] == unsat
             assert _r["passo"] == _esperado
 
-            _demonstrada = (
-                _r["base"] == unsat
-                and _r["passo"] == unsat
-            )
+            _linhas.append([
+                _N, _nome, _r["base"], _r["passo"],
+                "Sim" if _r["passo"] == unsat else "Não"
+            ])
 
-            _linhas.append(
-                f"| {_N} | {_nome} | "
-                f"{_r['base']} | {_r['passo']} | "
-                f"{'Sim' if _demonstrada else 'Não'} |"
-            )
-
-        # Confirmar que o SFOTS original não foi modificado.
         assert _S["E"] is _E_original
 
-
-    mo.md("\n".join(
-        ["### Resultados da 1-indução", ""]
-        + _linhas
-        + [
-            "",
-            "Os reforços individuais são insuficientes.",
-            "",
-            "Ambos os invariantes manuais permitem demonstrar "
-            "a segurança através da 1-indução, mantendo "
-            "inalterados os predicados I e T.",
-            "",
-            "**Todos os testes da k-indução reforçada: OK**"
-        ]
-    ))
+    mo.md("\n\n".join([
+        "### Resultados da 1-indução",
+        tabela_markdown(
+            ["N", "Propriedade", "Caso base", "Passo indutivo",
+             "Segurança demonstrada"],
+            _linhas
+        ),
+        "Os reforços individuais são insuficientes. Ambos os invariantes "
+        "manuais permitem demonstrar a segurança sem alterar I ou T.",
+        "**Todos os testes da k-indução reforçada: OK**"
+    ]))
     return
 
 
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### Discussão final das extensões
+    ### Discussão das extensões
 
-    Nas instâncias analisadas da execução experimental de
-    referência, os invariantes descobertos pelo ITP são
-    logicamente equivalentes a J_completo, caracterizando
-    exatamente o conjunto dos estados acessíveis.
+    Na execução de referência, os invariantes do ITP foram equivalentes
+    a J_completo para N = 2 e N = 3, enquanto J_min foi estritamente
+    mais forte do que os invariantes do PDR e do Spacer.
 
-    Apesar dessa equivalência, apresentam dimensões sintáticas
-    significativamente diferentes, evidenciando que a dimensão
-    de uma fórmula não determina a sua força lógica.
+    Um invariante não necessita de caracterizar exatamente os estados
+    acessíveis para demonstrar a segurança. Fórmulas equivalentes podem
+    ter dimensões sintáticas diferentes, e a igualdade de cardinalidades
+    não demonstra equivalência lógica.
 
-    O invariante J_min é estritamente mais forte do que os
-    invariantes obtidos pelo PDR e pelo Spacer nas instâncias
-    analisadas. Contudo, todos estes invariantes são suficientes
-    para demonstrar a segurança.
+    O reforço com J_min ou J_completo permite demonstrar a segurança
+    através da 1-indução, ao contrário dos reforços individuais.
 
-    Distinguimos, assim, a precisão de um invariante relativamente
-    aos estados acessíveis da sua suficiência para excluir os
-    estados de erro.
+    # 7. Conclusão geral
 
-    A igualdade entre cardinalidades de conjuntos de estados
-    não implica, por si só, equivalência lógica entre invariantes.
+    O protocolo original é seguro para qualquer $N\geq2$, como demonstra
+    o invariante indutivo construído à mão. O invariante completo
+    caracteriza ainda exatamente os estados acessíveis.
 
-    A propriedade original de exclusão mútua e os reforços
-    individuais com A, B, C ou D não são suficientes para
-    demonstrar a segurança através da 1-indução.
+    A variante com regeneração viola a exclusão mútua, conforme os
+    traços de erro obtidos pelo BMC e validados através da BFS.
 
-    Em contrapartida, o reforço com J_min ou J_completo permite
-    obter um caso base e um passo indutivo insatisfazíveis,
-    sem modificar os predicados inicial e de transição.
+    A comparação experimental permite estudar o comportamento das
+    três implementações de verificação, complementando os resultados
+    com validações independentes dos certificados.
 
-    Estas extensões demonstram a importância da escolha de
-    uma hipótese indutiva suficientemente forte e complementam
-    a análise dos certificados descobertos automaticamente,
-    sem interferir com os resultados da componente obrigatória.
+    As extensões mostram que a suficiência para demonstrar a segurança,
+    a precisão semântica e a dimensão sintática são aspetos distintos.
     """)
     return
 

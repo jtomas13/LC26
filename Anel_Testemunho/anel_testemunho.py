@@ -5992,7 +5992,7 @@ def _(mo):
 
     Ligação à conversa utilizada no desenvolvimento:
 
-    [Registo da interação com a LLM](https://chatgpt.com/share/6b14954d-ddd0-83eb-8583-e3c4142ab8a6)
+    [Registo da interação com a LLM](https://chatgpt.com/share/6b14e3f5-6a10-83ed-acf0-d03a70c5c77f)
     """)
     return
 
